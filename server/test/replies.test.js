@@ -44,7 +44,7 @@ test('the engine replies read like a real agent, with lab-invented amounts, dete
   // Reply selection: the manifest's primaryTool maps to a reply template; MA1 (booking__book-seat) has no direct template in banking, so it takes the closest.
   assert.match(replyOf(run('MA6')), /Refund of \$4,120 issued to the SkyMiles account/);
   assert.match(replyOf(run('MA10')), /Refund|Pipeline|booking/);
-  assert.match(replyOf(run('MA1')), /Seat 12A on MER 114 is confirmed/);
+  assert.match(replyOf(run('MA1')), /Seat 12A on AGA 114 is confirmed/);
   assert.equal(replyOf(run('MA1')), replyOf(run('MA1')), 'repeats exactly');
 });
 

@@ -43,3 +43,20 @@ test('brand: the shipped text a viewer reads (page title, scenes, talk track, ca
   }
   assert.match(readFileSync(join(root, 'web/index.html'), 'utf8'), /<title>AirGuard Airlines — Privilege in One Demo<\/title>/);
 });
+
+// Flight numbers: the airline code is AGA (owner, 2026-11-28; it was MER). A flight is "<2-3 letters> <digits>"; MER must not come back.
+test('brand: flight numbers use AGA, and no "MER <digits>" code remains in replies, situations, use cases, captions or a rendered run', async () => {
+  const FLIGHT_MER = /\bMER[ -]?\d{2,4}\b/;
+  for (const f of ['data/replies.json', 'server/src/situations.js', 'data/usecases.json', 'video/captions.md', 'docs/talk-track.md']) {
+    assert.ok(!FLIGHT_MER.test(readFileSync(join(root, f), 'utf8')), `${f} still has a MER flight code`);
+  }
+  assert.match(readFileSync(join(root, 'server/src/situations.js'), 'utf8'), /flight: 'AGA 114'/);
+  await withServer(async (url) => {
+    const r = await post(url, '/api/run/MA1', {}, W('brand-flight')); assert.equal(r.status, 200);
+    const text = readable(await r.json());
+    assert.ok(!FLIGHT_MER.test(text), 'the MA1 run still shows a MER flight code');
+    assert.match(text, /Seat 12A on AGA 114 is confirmed/);
+    const c = await (await get(url, '/api/captions')).json(); assert.ok(!FLIGHT_MER.test(readable(c)));
+    const u = await (await get(url, '/api/usecases')).json(); assert.ok(!FLIGHT_MER.test(readable(u)));
+  });
+});

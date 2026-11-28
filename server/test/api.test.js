@@ -314,7 +314,7 @@ test('step 2: every use case says whether it is guided (1) or computed (10), and
       const r = (await run(url, id)).body;
       assert.equal(r.run.kind === 'guided', u.guided, id);
     }
-    assert.deepEqual(all.find((u) => u.id === 'MA1').labInputs, { amount: 0, args: { flight: 'MER 114', seat: '12A' } });
+    assert.deepEqual(all.find((u) => u.id === 'MA1').labInputs, { amount: 0, args: { flight: 'AGA 114', seat: '12A' } });
     const again2 = await (await get(url, '/api/usecases/MA6')).json(); assert.equal(again2.usecase.labInputs.amount, 4120);
     // a copy: the engine's table is not reachable through the answer
     const again = await (await get(url, '/api/usecases/MA6')).json(); assert.equal(again.usecase.labInputs.amount, 4120);
