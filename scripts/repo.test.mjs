@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -264,7 +263,12 @@ const KEEPS_OLD_NAME = {
   'README.md': 'the rename note and the /meridian-air/ route', 'CLAUDE.md': 'the rename note and what keeps the old name',
 };
 test('the repo-name strings are airguard: no tracked file still says meridian-air unless it is on the keep list', () => {
-  const files = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+  // A plain tree walk (no git): the lab's tests also run in air-test's copy, which has no .git.
+  const SKIP = new Set(['node_modules', 'dist', '.git', '.data', 'coverage', 'out']);
+  const files = [];
+  const walkAll = (dir) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (SKIP.has(e.name)) continue; const p = path.join(dir, e.name); if (e.isDirectory()) walkAll(p); else files.push(path.relative(root, p)); } };
+  walkAll(root);
+  assert.ok(files.length > 100, 'the sweep must see the tree');
   const offenders = [];
   for (const f of files) {
     if (/\.(mp4|png|jpg|gif|ico|woff2?)$/i.test(f) || f === 'package-lock.json' || !fs.existsSync(path.join(root, f))) continue;
@@ -273,6 +277,7 @@ test('the repo-name strings are airguard: no tracked file still says meridian-ai
     if (/meridian[-_ ]?air/i.test(t.toString('utf8')) && !(f in KEEPS_OLD_NAME)) offenders.push(f);
   }
   assert.deepEqual(offenders, [], 'these still carry the old repo name (rename them, or add the file to KEEPS_OLD_NAME with the reason)');
+  for (const f of Object.keys(KEEPS_OLD_NAME)) { assert.ok(fs.existsSync(path.join(root, f)), `keep-list entry ${f} no longer exists`); assert.match(read(f), /meridian[-_ ]?air/i, `keep-list entry ${f} no longer carries the old name: remove it`); }
   const lock = read('package-lock.json'); assert.ok(!/meridian/i.test(lock), 'package-lock.json names the old packages');
   assert.deepEqual(['package.json', 'server/package.json', 'web/package.json'].map((f) => JSON.parse(read(f)).name), ['airguard-lab', '@airguard-lab/server', '@airguard-lab/web']);
   assert.match(read('docker-compose.yml'), /^name: airguard-lab$/m); assert.match(read('docker-compose.yml'), /^  airguard-lab:$/m);
