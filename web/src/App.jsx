@@ -65,14 +65,13 @@ export const BASE_NAV = [
 const EXTRA_PREFIX = "page-";
 // Full-page evidence views of the agent area (#sequence, #reel): the nav keeps Agent selected.
 export const FULL_PAGES = ["sequence", "reel"];
-// The Real-or-mock modal's lines (it replaced the long simulation banner). It never claims a mode before the server has said which: until /api/mode
-// answers (or if it never does) the modal says MOCK with the "not known" line. Hosted is Mock only and has its own Mock line; Real has a line per level.
+// The Real-or-mock modal's lines. The modal shows nothing before the server has said which mode this is (mode={null} until /api/mode and /api/info
+// answer, and if /api/mode never does). Hosted is Mock only and has its own Mock line; Real has a line per level.
 export const MODE_LINES = {
-  unknown: "The server has not said which mode this is, so treat everything as simulated until it does. Mock runs an engine offline; Real calls the owner's PingOne and the SE Agent Gateway.",
   mock: "Simulated: a mock engine produces every token, hop and decision offline, and the tokens are labelled MOCK. Thresholds, personas and event staging are lab-invented; no tenant, gateway or identity provider is touched.",
   hosted: "Hosted and simulated: this is the hosted copy, mock only. No tenant, gateway, identity provider or model is reached, and Real is not available here; your runs are kept apart by a workspace id in this browser tab.",
-  realFull: "You sign in for real, and a run gets the agent's token and two token exchanges from your PingOne and calls the SE Agent Gateway, for the use cases the SE server serves. The rest run Mock and say why, every hop says REAL, MOCK or NOT RUN, and the HITL approval is always simulated.",
-  realIdp: "A run makes two real calls to your PingOne (discovery and a client-credentials token, shown masked): identity provider only. Everything after that is simulated.",
+  realFull: "You sign in for real, and a run gets the agent's token and two token exchanges from your PingOne and calls the SE Agent Gateway, for the use cases the SE server serves; MA4, MA5, MA6, MA9 and MA11 also reach the partner agent, the Agent Registry, the CIBA app or the SIEM when their settings are filled. The rest run Mock and say why, every hop says REAL, MOCK or NOT RUN, and any other human approval is simulated.",
+  realIdp: "A run makes two real calls to your PingOne (discovery and a client-credentials token, shown masked): identity provider only. The rest of the use case is not run.",
 };
 const PRESENTER_TALK = { agent: ["say-first", "tracks", "delegation", "live"], runs: ["honesty"], diagram: ["delegation", "obligations", "attacks"], talk: [], extra: ["obligations", "honesty"] };
 const THEME_KEY = "cal.theme";
@@ -177,7 +176,7 @@ export default function App() {
   useEffect(() => { applyTheme(theme); }, [theme]);
   const setTheme = (t) => { setThemeState(t); try { window.localStorage.setItem(THEME_KEY, t); } catch { /* storage blocked */ } };
 
-  // If the server does not answer, the mode stays unknown (the chip and the modal say so); a mode it never told us is not claimed.
+  // If the server does not answer, the mode stays unknown (the chip says so and the modal stays away); a mode it never told us is not claimed.
   const loadMode = useCallback(() => getJson("/api/mode").then((m) => { setMode(m.mode); setModeFailed(false); setLiveReason(m.live === "allowed" ? null : m.liveReason); }, () => setModeFailed(true)), []);
   useEffect(() => { getJson("/api/info").then(setInfo, (e) => setError(e.message)); loadMode(); }, [loadMode]);
   const realLevel = info?.real?.level ?? null;
@@ -415,7 +414,7 @@ export default function App() {
 
   // The hosted build (mock only) has its own Mock line: it says hosted and simulated whatever the mode chip shows.
   const hosted = info?.hosted === true && typeof info.hostedBanner === "string";
-  const modeLines = { mock: hosted ? MODE_LINES.hosted : mode === null ? MODE_LINES.unknown : MODE_LINES.mock, real: realLevel === "full" ? MODE_LINES.realFull : MODE_LINES.realIdp };
+  const modeLines = { mock: hosted ? MODE_LINES.hosted : MODE_LINES.mock, real: realLevel === "full" ? MODE_LINES.realFull : MODE_LINES.realIdp };
   const extraKey = current.startsWith(EXTRA_PREFIX) ? current.slice(EXTRA_PREFIX.length) : null;
   const sayIds = PRESENTER_TALK[extraKey ? "extra" : current] || [];
   const verticalLabel = verticalInfo?.label || vertical;
@@ -542,7 +541,7 @@ export default function App() {
       </main>
       <SignInDialog isOpen={signOpen} username={signin?.username} onClose={() => { setSignOpen(false); pendingRun.current = null; }} onSignedIn={afterSignIn} />
       <TalkTrackDialog isOpen={talkOpen} onClose={() => setTalkOpen(false)} talk={story?.talkTrack ?? []} />
-      <ModeModal mode={mode === "live" ? "real" : "mock"} lines={modeLines} suppress={storyOn} storageKey="ma-mode" />
+      <ModeModal mode={mode === null || (info === null && !error) ? null : mode === "live" ? "real" : "mock"} lines={modeLines} suppress={storyOn} storageKey="ma-mode" />
     </div>
   );
 }
