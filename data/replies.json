@@ -87,11 +87,11 @@
   },
   "replies": {
     "shared": {
-      "get_itinerary": "{{castUser}}'s itinerary: MER 114 seat 12A, departing Denver at 6:05 PM, gate B22, on time.",
+      "get_itinerary": "{{castUser}}'s itinerary: AGA 114 seat 12A, departing Denver at 6:05 PM, gate B22, on time.",
       "issue_refund": "Refund of {{amount}} issued to the SkyMiles account for booking BK-90412; the approval is on record and the confirmation email is on its way.",
       "get_member_profile": "{{castUser}} is GOLD tier, 128,400 SkyMiles, preferred seat 12A.",
-      "request_rebooking": "Rebooking held: MER 208 departing 8:40 PM, window seat, no fare difference. Confirm and I will ticket it.",
-      "booking__book-seat": "Seat 12A on MER 114 is confirmed; boarding pass added to the wallet.",
+      "request_rebooking": "Rebooking held: AGA 208 departing 8:40 PM, window seat, no fare difference. Confirm and I will ticket it.",
+      "booking__book-seat": "Seat 12A on AGA 114 is confirmed; boarding pass added to the wallet.",
       "summarize_advisory": "Advisory for Denver: crosswinds 14:00-18:00, gusts to 35 knots; arrivals may see 20-40 minute holds.",
       "run_pipeline_fix": "Pipeline fix applied: the 9:00 ingest job re-ran clean and the row count matches the source.",
       "held": "I need an approval for that one \u2014 it is over the policy line. A manager has been notified on their device and I will continue the moment it is approved."

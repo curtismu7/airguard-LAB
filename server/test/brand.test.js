@@ -1,5 +1,5 @@
-// The airline is AirGuard Airlines (owner, 2026-11-28; it was Meridian Air). Brand text only: the repo, shelf id, /meridian-air/ route, schema ids and the
-// SIEM marker prefix keep "meridian-air" until the repo-rename step, and "Meridian Air LAB" is the lab's own name (README title, shelf name, PingOne app names).
+// The airline is AirGuard Airlines (owner, 2026-11-28; it was Meridian Air). The repo is airguard-LAB; the /meridian-air/ route, schema ids, the PingOne app names
+// ("Meridian Air LAB Sign-in" / "... Agent") and the SIEM marker prefix keep "meridian-air" on purpose (the list is in scripts/repo.test.mjs).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,7 +8,7 @@ import { DEFAULT_CAST, VERTICALS } from '../src/cast.js';
 import { get, post, W, withServer } from './helpers.js';
 
 const root = join(import.meta.dirname, '..', '..');
-const RETIRED = /Meridian Air(?! LAB)/i;
+const RETIRED = /Meridian Air(?! LAB (Sign-in|Agent))/i;
 // Everything a viewer can read, minus the SIEM marker (`meridian-air-<12 hex>`, a search key for evidence already written).
 const readable = (v) => JSON.stringify(v).replace(/meridian-air-[0-9a-f]{12}/g, '');
 
@@ -42,4 +42,21 @@ test('brand: the shipped text a viewer reads (page title, scenes, talk track, ca
     assert.ok(!RETIRED.test(t), `${f} names the retired airline`);
   }
   assert.match(readFileSync(join(root, 'web/index.html'), 'utf8'), /<title>AirGuard Airlines — Privilege in One Demo<\/title>/);
+});
+
+// Flight numbers: the airline code is AGA (owner, 2026-11-28; it was MER). A flight is "<2-3 letters> <digits>"; MER must not come back.
+test('brand: flight numbers use AGA, and no "MER <digits>" code remains in replies, situations, use cases, captions or a rendered run', async () => {
+  const FLIGHT_MER = /\bMER[ -]?\d{2,4}\b/;
+  for (const f of ['data/replies.json', 'server/src/situations.js', 'data/usecases.json', 'video/captions.md', 'docs/talk-track.md']) {
+    assert.ok(!FLIGHT_MER.test(readFileSync(join(root, f), 'utf8')), `${f} still has a MER flight code`);
+  }
+  assert.match(readFileSync(join(root, 'server/src/situations.js'), 'utf8'), /flight: 'AGA 114'/);
+  await withServer(async (url) => {
+    const r = await post(url, '/api/run/MA1', {}, W('brand-flight')); assert.equal(r.status, 200);
+    const text = readable(await r.json());
+    assert.ok(!FLIGHT_MER.test(text), 'the MA1 run still shows a MER flight code');
+    assert.match(text, /Seat 12A on AGA 114 is confirmed/);
+    const c = await (await get(url, '/api/captions')).json(); assert.ok(!FLIGHT_MER.test(readable(c)));
+    const u = await (await get(url, '/api/usecases')).json(); assert.ok(!FLIGHT_MER.test(readable(u)));
+  });
 });

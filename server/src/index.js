@@ -25,7 +25,7 @@ if (!hosted) applySharedSettings();
 
 const checks = await runChecks();
 if (!allPassed(checks)) {
-  for (const c of checks.filter((x) => x.level === 'fail')) console.error(`[meridian-air-lab] refusing to start: ${c.id}: ${c.detail}`);
+  for (const c of checks.filter((x) => x.level === 'fail')) console.error(`[airguard-lab] refusing to start: ${c.id}: ${c.detail}`);
   process.exit(1);
 }
 const mode = modeFrom(process.env); // refuses anything but mock or live
@@ -73,5 +73,5 @@ allowBrainHost(guard, brainCfg);
 const brain = createBrain({ config: brainCfg });
 const app = createApp({ bind: host, workspaces: createWorkspaces({ defaultMode: defaultMode() }), live, real, brain, health: createHealth({ runtime: () => (liveOn ? 'live' : 'offline') }), liveSettings });
 const { url } = await startHttpServer({ port: resolvePort(), host, app });
-console.log(`[meridian-air-lab] lab at ${url} (opens in ${mode} mode; ${hosted ? 'hosted build, mock only' : 'loopback'}; ${fullOn ? `full Real is on: outbound only to ${real.origins().join(' and ')}` : liveOn ? `Real (identity provider only) is on: outbound only to ${live.origin()}` : 'no outbound network'}${brain.configured() ? `; brain: ${brain.label()}` : ''})`);
-console.log(`[meridian-air-lab] health: ${url}api/health`);
+console.log(`[airguard-lab] lab at ${url} (opens in ${mode} mode; ${hosted ? 'hosted build, mock only' : 'loopback'}; ${fullOn ? `full Real is on: outbound only to ${real.origins().join(' and ')}` : liveOn ? `Real (identity provider only) is on: outbound only to ${live.origin()}` : 'no outbound network'}${brain.configured() ? `; brain: ${brain.label()}` : ''})`);
+console.log(`[airguard-lab] health: ${url}api/health`);

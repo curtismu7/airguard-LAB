@@ -14,10 +14,10 @@ import { runChecks } from '../src/doctor.js';
 import { promptsFor } from '../src/routes.js';
 import { get, post, put, rawHttp, run, W, withServer } from './helpers.js';
 
-const HOSTED = { MA_DEPLOY_MODE: 'hosted', ALLOW_MOCK_SIGNIN: '1', LAB_ALLOWED_HOSTS: 'meridian-air.lab.example' };
+const HOSTED = { MA_DEPLOY_MODE: 'hosted', ALLOW_MOCK_SIGNIN: '1', LAB_ALLOWED_HOSTS: 'airguard.lab.example' };
 // Every live opt-in set: the hosted build must still refuse live.
 const ALL_LIVE = { ...HOSTED, MA_ALLOW_LIVE: '1', IDP: 'pingone', MA_PUBLISH: 'loopback' };
-const INGRESS = { 'x-forwarded-for': '203.0.113.7', 'x-forwarded-host': 'meridian-air.lab.example', 'x-forwarded-proto': 'https', 'x-real-ip': '203.0.113.7' };
+const INGRESS = { 'x-forwarded-for': '203.0.113.7', 'x-forwarded-host': 'airguard.lab.example', 'x-forwarded-proto': 'https', 'x-real-ip': '203.0.113.7' };
 
 test('MA_DEPLOY_MODE: local by default, hosted on purpose, anything else refused; hosted refuses a live opening mode', () => {
   assert.equal(deployModeFrom({}), 'local');
@@ -90,10 +90,10 @@ test('mock runs work behind the ingress in the hosted build and stay refused beh
 test('host check: loopback and LAB_ALLOWED_HOSTS only; writes stay same-origin', async () => {
   await withServer(async (url) => {
     const port = new URL(url).port;
-    assert.equal((await rawHttp(`${url}/api/health`, { headers: { host: 'meridian-air.lab.example' } })).status, 200);
+    assert.equal((await rawHttp(`${url}/api/health`, { headers: { host: 'airguard.lab.example' } })).status, 200);
     assert.equal((await rawHttp(`${url}/api/health`, { headers: { host: `127.0.0.1:${port}` } })).status, 200);
     assert.equal((await rawHttp(`${url}/api/health`, { headers: { host: 'attacker.example' } })).status, 403);
-    assert.equal((await rawHttp(`${url}/api/health`, { headers: { host: 'meridian-air.lab.example.attacker.example' } })).status, 403);
+    assert.equal((await rawHttp(`${url}/api/health`, { headers: { host: 'airguard.lab.example.attacker.example' } })).status, 403);
     const cross = await post(url, '/api/reset', {}, { ...W('w-host4'), origin: 'https://attacker.example' });
     assert.equal(cross.status, 403); assert.equal((await cross.json()).error, 'cross_origin');
     const site = await post(url, '/api/reset', {}, { ...W('w-host4'), 'sec-fetch-site': 'cross-site' });

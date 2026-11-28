@@ -16,7 +16,7 @@ test('GET /api/health is demo-health/1, public, GET only, no store, small', asyn
     assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
     assert.deepEqual(Object.keys(j).sort(), ['at', 'demo', 'runtime', 'schema', 'state']);
     assert.equal(j.schema, 'demo-health/1'); assert.equal(j.state, 'ready'); assert.equal(j.runtime, 'offline');
-    assert.deepEqual(Object.keys(j.demo).sort(), ['id', 'name', 'version']); assert.equal(j.demo.id, 'meridian-air-lab');
+    assert.deepEqual(Object.keys(j.demo).sort(), ['id', 'name', 'version']); assert.equal(j.demo.id, 'airguard-lab');
     assert.match(j.at, /^\d{4}-\d\d-\d\dT/);
     assert.ok(JSON.stringify(j).length < 400);
     const bad = await post(url, '/api/health', {}); assert.equal(bad.status, 405); assert.equal(bad.headers.get('allow'), 'GET');
@@ -314,7 +314,7 @@ test('step 2: every use case says whether it is guided (1) or computed (10), and
       const r = (await run(url, id)).body;
       assert.equal(r.run.kind === 'guided', u.guided, id);
     }
-    assert.deepEqual(all.find((u) => u.id === 'MA1').labInputs, { amount: 0, args: { flight: 'MER 114', seat: '12A' } });
+    assert.deepEqual(all.find((u) => u.id === 'MA1').labInputs, { amount: 0, args: { flight: 'AGA 114', seat: '12A' } });
     const again2 = await (await get(url, '/api/usecases/MA6')).json(); assert.equal(again2.usecase.labInputs.amount, 4120);
     // a copy: the engine's table is not reachable through the answer
     const again = await (await get(url, '/api/usecases/MA6')).json(); assert.equal(again.usecase.labInputs.amount, 4120);

@@ -62,7 +62,7 @@ test('the compose file tells the guards the publish is loopback-only, opts in to
   assert.match(compose, /^      MA_ALLOW_LIVE: \$\{MA_ALLOW_LIVE:-\}$/m, 'MA_ALLOW_LIVE is only the OFF switch (0) and defaults to empty');
   assert.match(compose, /^      MA_DEPLOY_MODE: local$/m); assert.match(compose, /^      MA_LIVE_FROM_ENV: "1"$/m);
   assert.doesNotMatch(compose.replace(/^\s*#.*$/gm, ''), /^\s+IDP:/m, 'IDP is not pinned: each mode uses its own IdP, so the toggle switches both ways');
-  assert.match(compose, /name: meridian-air-lab/);
+  assert.match(compose, /name: airguard-lab/);
   assert.match(compose, /MA_BRAIN_URL: \$\{MA_BRAIN_URL:-\}\n/, 'the llama.cpp brain is off by default in Docker (owner opt-in)');
 });
 

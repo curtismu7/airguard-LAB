@@ -1,9 +1,9 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: meridian-air-lab
-  labels: { app: meridian-air-lab }
+  name: airguard-lab
+  labels: { app: airguard-lab }
 spec:
-  selector: { app: meridian-air-lab }
+  selector: { app: airguard-lab }
   ports:
     - { name: http, port: 80, targetPort: http }

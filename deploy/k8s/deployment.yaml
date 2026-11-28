@@ -4,16 +4,16 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: meridian-air-lab
-  labels: { app: meridian-air-lab }
+  name: airguard-lab
+  labels: { app: airguard-lab }
 spec:
   replicas: 1
   revisionHistoryLimit: 3
   selector:
-    matchLabels: { app: meridian-air-lab }
+    matchLabels: { app: airguard-lab }
   template:
     metadata:
-      labels: { app: meridian-air-lab }
+      labels: { app: airguard-lab }
     spec:
       automountServiceAccountToken: false
       securityContext:

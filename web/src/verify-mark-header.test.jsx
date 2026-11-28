@@ -30,7 +30,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("verification mark in the header", () => {
   test("shows this lab's own mark inside the top menu beside the Shelf link, and no other lab's", async () => {
-    const bar = await boot({ shelfUrl: SHELF, demos: [{ id: "other-lab", verification: mark("in-progress", "In progress") }, { id: "meridian-air-lab", verification: mark("verified", "Verified", { note: "All 11 scenes run on the mock" }) }] });
+    const bar = await boot({ shelfUrl: SHELF, demos: [{ id: "other-lab", verification: mark("in-progress", "In progress") }, { id: "airguard-lab", verification: mark("verified", "Verified", { note: "All 11 scenes run on the mock" }) }] });
     expect(await bar.findByText("Verified")).toBeInTheDocument();
     expect(bar.getByRole("link", { name: "Shelf" })).toBeInTheDocument();
     expect(bar.queryByText("In progress")).toBeNull();
@@ -39,13 +39,13 @@ describe("verification mark in the header", () => {
   });
 
   test("shows In progress when that is the lab's mark", async () => {
-    const bar = await boot({ shelfUrl: SHELF, demos: [{ id: "meridian-air-lab", verification: mark("in-progress", "In progress") }] });
+    const bar = await boot({ shelfUrl: SHELF, demos: [{ id: "airguard-lab", verification: mark("in-progress", "In progress") }] });
     expect(await bar.findByText("In progress")).toBeInTheDocument();
     expect(bar.queryByText("Verified")).toBeNull();
   });
 
   test("sends the same x-workspace header as the Shelf link would, with credentials omitted", async () => {
-    const bar = await boot({ shelfUrl: SHELF, demos: [{ id: "meridian-air-lab", verification: mark("verified", "Verified") }] });
+    const bar = await boot({ shelfUrl: SHELF, demos: [{ id: "airguard-lab", verification: mark("verified", "Verified") }] });
     await bar.findByText("Verified");
     const call = api.calls.find((c) => c.path === "/api/shelf");
     expect(call.headers["x-workspace"]).toMatch(/^w-[0-9a-f]{16}$/);
@@ -53,7 +53,7 @@ describe("verification mark in the header", () => {
   });
 
   test("shows nothing on its own port (/api/shelf has only shelfUrl), without a mark, or with mark none", async () => {
-    for (const payload of [{ shelfUrl: SHELF }, { shelfUrl: SHELF, demos: [{ id: "meridian-air-lab", verification: null }] }, { shelfUrl: SHELF, demos: [{ id: "meridian-air-lab", verification: mark("none", "") }] }]) {
+    for (const payload of [{ shelfUrl: SHELF }, { shelfUrl: SHELF, demos: [{ id: "airguard-lab", verification: null }] }, { shelfUrl: SHELF, demos: [{ id: "airguard-lab", verification: mark("none", "") }] }]) {
       const bar = await boot(payload);
       expect(bar.getByRole("link", { name: "Shelf" })).toBeInTheDocument(); // the shelf answered, and still no badge
       await waitFor(() => expect(api.calls.some((c) => c.path === "/api/shelf")).toBe(true));

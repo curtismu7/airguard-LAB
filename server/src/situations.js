@@ -14,7 +14,7 @@
 export const SITUATIONS = {
   // AirGuard Airlines scenes. Refund threshold 2000 (MA6's story), rate-limit burst for MA3,
   // gold persona for MA8's tier gate, marker argument for MA11's ES search.
-  MA1: { amount: 0, args: { flight: 'MER 114', seat: '12A' } },
+  MA1: { amount: 0, args: { flight: 'AGA 114', seat: '12A' } },
   MA2: { amount: 0, args: { query: 'DEN crosswind advisory' } },
   MA3: { amount: 0, event: 'rate-limit-burst', burst: 61 },
   MA4: { amount: 0 },
