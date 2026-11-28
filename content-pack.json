@@ -1,16 +1,16 @@
 {
   "schema": "demo-content-pack/1",
-  "id": "meridian-air-lab",
-  "title": "Meridian Air LAB",
+  "id": "airguard-lab",
+  "title": "AirGuard Airlines LAB",
   "version": "0.1.0",
   "demo": {
-    "id": "meridian-air-lab",
-    "name": "Meridian Air LAB",
+    "id": "airguard-lab",
+    "name": "AirGuard Airlines LAB",
     "catalog": "D24",
     "baseUrl": "http://localhost:5600",
     "doctor": "/api/health",
     "tags": [
-      "meridian-air",
+      "airguard",
       "token-exchange",
       "act-claim",
       "authorize",
@@ -24,7 +24,7 @@
   },
   "glossary": [
     {
-      "id": "meridian-air",
+      "id": "airguard",
       "term": "Passenger-facing agent",
       "definition": "An AI agent that acts for a passenger: it books a seat, rebooks a stranded traveller, issues a refund. Simulated in mock; the use case is from the AI-DEMO2 catalog, the amounts and events are lab-invented.",
       "aliases": [
@@ -126,7 +126,7 @@
         "href": "/#track-foundations"
       },
       "terms": [
-        "meridian-air"
+        "airguard"
       ],
       "story": "S01"
     },
@@ -140,7 +140,7 @@
         "href": "/#track-controls"
       },
       "terms": [
-        "meridian-air"
+        "airguard"
       ],
       "story": "S02"
     },
@@ -154,7 +154,7 @@
         "href": "/#track-a2a"
       },
       "terms": [
-        "meridian-air"
+        "airguard"
       ],
       "story": "S03"
     },
@@ -168,7 +168,7 @@
         "href": "/#track-nhi"
       },
       "terms": [
-        "meridian-air"
+        "airguard"
       ],
       "story": "S04"
     },
@@ -182,7 +182,7 @@
         "href": "/#track-hitl"
       },
       "terms": [
-        "meridian-air"
+        "airguard"
       ],
       "story": "S05"
     },
@@ -196,7 +196,7 @@
         "href": "/#track-attacks"
       },
       "terms": [
-        "meridian-air"
+        "airguard"
       ],
       "story": "S06"
     },
@@ -210,7 +210,7 @@
         "href": "/#track-demo"
       },
       "terms": [
-        "meridian-air"
+        "airguard"
       ],
       "story": "S07"
     },
@@ -257,7 +257,7 @@
       ]
     },
     {
-      "id": "concept-why-meridian-air",
+      "id": "concept-why-airguard",
       "label": "Why it matters: a customer-facing agent that cannot overreach",
       "description": "Challenge: A customer-facing AI agent can be asked to do anything, by the customer or by someone pretending to be them. Without a token chain, a policy decision and a gateway, nobody can show who authorized what. Technical: Delegation with an act claim (RFC 8693), a policy decision on every call, step-up and human approval for risky writes, and a gateway that fails closed. Business: Every agent action traces back to a person who consented, so a refused or approved action can be explained. (Lab summary of the AI-DEMO2 catalog text, not a Ping claim.)",
       "group": "concept",
@@ -266,7 +266,7 @@
         "href": "/#talk"
       },
       "terms": [
-        "meridian-air",
+        "airguard",
         "delegation",
         "authorize-decision"
       ]

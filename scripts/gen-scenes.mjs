@@ -214,7 +214,7 @@ const scenes = [
 const manifest = {
   schema: 'meridian-air-usecases/1',
   source: {
-    repo: 'meridian-air-LAB',
+    repo: 'airguard-LAB',
     file: 'scripts/gen-scenes.mjs',
     note: '11 airline scenes for the AirGuard Airlines lab. Chain shapes and step names reuse the parent engine (proven hop kinds); story text is the airlines vertical pack. Run scripts/gen-scenes.mjs to regenerate; do not hand-edit.',
   },

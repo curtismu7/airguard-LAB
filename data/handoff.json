@@ -1,6 +1,6 @@
 {
  "schema": "meridian-air-handoff/1",
- "source": "Meridian Air lab routes. Route: Here | Here + go deeper | Hand off | Guide. app: the shelf id of the standalone that covers it (null while none is chosen). basis: why that app was picked.",
+ "source": "AirGuard Airlines lab routes. Route: Here | Here + go deeper | Hand off | Guide. app: the shelf id of the standalone that covers it (null while none is chosen). basis: why that app was picked.",
  "routes": {
   "MA1": {
    "route": "Here",

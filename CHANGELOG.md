@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- The airline is AirGuard Airlines (was Meridian Air), owner decision 2026-11-28: castBrand, castHost `airguard`, the page title and header, the Story captions, the talk track and the docs. Left for the later repo-rename step: the repo, folder, shelf id, `/meridian-air/` proxy route, compose project, GHCR image, k8s names, the "Meridian Air LAB" lab name and the PingOne app names "Meridian Air LAB Sign-in" / "Meridian Air LAB Agent". The SIEM marker prefix and the schema ids keep `meridian-air`. The two local video files are not re-recorded.
+- Repo-rename prep (owner decision 2026-11-28): the lab becomes `airguard-LAB` (shelf id `airguard-lab`, display name "AirGuard Airlines LAB"; ports stay 7832 / Docker 7834). Flight numbers use the airline code AGA (`AGA 114`, `AGA 208`; was MER). The repo-name strings changed: README, CLAUDE.md, LICENSE, shelf entry, compose project and service, health `demo.id`, package names, GHCR image `ghcr.io/<owner>/airguard-lab` (a new package; the old `meridian-air-lab` package stays), k8s manifests (`airguard-lab`, `airguard-lab-tls`), the Help link, the content pack ids and tags. Unchanged on purpose: the `/meridian-air/` proxy route, cookie and `from=meridian-air` carry, the allowed-hosts default, the PingOne app names, the SIEM marker prefix `meridian-air-<12 hex>`, the schema ids, the mock JWT seed, the MCP clientInfo name, the `MA_` prefix, `video/take.py`'s default .env path. The GitHub rename, the folder, shelf repo, proxy and submodule are later steps.
+- The airline is AirGuard Airlines (was Meridian Air), owner decision 2026-11-28: castBrand, castHost `airguard`, the page title and header, the Story captions, the talk track and the docs. The repo-name strings followed in the repo-rename prep entry above. The SIEM marker prefix and the schema ids keep `meridian-air`. The two local video files are not re-recorded.
 
 ## 0.1.0 — Meridian Air fork (local, not pushed)
 

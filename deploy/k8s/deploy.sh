@@ -2,7 +2,7 @@
 # Deploy the hosted, mock-only build of Customer Agent LAB to the SE k8s cluster (rulebook section 6). The first SE deploy of an app is OWNER-APPROVED:
 # a real apply refuses unless OWNER_APPROVED=1. This script never builds or pushes an image (the image workflow does) and needs no Secret.
 #
-#   KUBE_CONTEXT=<ctx> NAMESPACE=<ns> IMAGE=ghcr.io/<owner>/meridian-air-lab:sha-<hex> SE_HOST=<the page's host> CLUSTER_ISSUER=<issuer> \
+#   KUBE_CONTEXT=<ctx> NAMESPACE=<ns> IMAGE=ghcr.io/<owner>/airguard-lab:sha-<hex> SE_HOST=<the page's host> CLUSTER_ISSUER=<issuer> \
 #     INGRESS_CLASS=<class> deploy/k8s/deploy.sh --dry-run
 #   OWNER_APPROVED=1 KUBE_CONTEXT=... NAMESPACE=... IMAGE=... SE_HOST=... CLUSTER_ISSUER=... INGRESS_CLASS=... deploy/k8s/deploy.sh
 #
@@ -45,7 +45,7 @@ preflight() {
     let bad = 0; const lines = [];
     for (const i of j.items || []) for (const r of i.spec?.rules || []) {
       if (r.host !== process.env.SE_HOST) continue;
-      const mine = i.metadata.name === "meridian-air-lab";
+      const mine = i.metadata.name === "airguard-lab";
       lines.push(`${mine ? "ours     " : "COLLISION"} ${r.host} (${i.metadata.name})`);
       if (!mine) bad += 1;
     }
@@ -65,18 +65,18 @@ fi
 [ "${OWNER_APPROVED:-}" = "1" ] || die "the first SE deploy of each app is owner-approved (set OWNER_APPROVED=1)"
 RENDERED=(); for f in "${FILES[@]}"; do RENDERED+=("$(render "$f")"); done
 for r in "${RENDERED[@]}"; do printf '%s\n' "$r" | k apply -n "$NAMESPACE" -f -; done
-k -n "$NAMESPACE" rollout status deployment/meridian-air-lab --timeout=180s
+k -n "$NAMESPACE" rollout status deployment/airguard-lab --timeout=180s
 
 # ---- verify by content: inside the pod ----
 fetch_js='fetch("http://127.0.0.1:5600"+process.argv[1]).then(r=>r.text()).then(t=>console.log(t.slice(0,2000))).catch(e=>{console.log(String(e));process.exit(1)})'
-pod_get() { k -n "$NAMESPACE" exec deploy/meridian-air-lab -c app -- node -e "$fetch_js" "$1"; }
+pod_get() { k -n "$NAMESPACE" exec deploy/airguard-lab -c app -- node -e "$fetch_js" "$1"; }
 health=$(pod_get /api/health)
-grep -q '"schema":"demo-health/1"' <<<"$health" && grep -q '"state":"ready"' <<<"$health" && grep -q '"id":"meridian-air-lab"' <<<"$health" \
-  || { echo "verify FAILED: in the pod, /api/health is not demo-health/1, ready, meridian-air-lab: $health" >&2; exit 1; }
-echo "verify ok: in the pod, /api/health says demo-health/1, ready, meridian-air-lab"
+grep -q '"schema":"demo-health/1"' <<<"$health" && grep -q '"state":"ready"' <<<"$health" && grep -q '"id":"airguard-lab"' <<<"$health" \
+  || { echo "verify FAILED: in the pod, /api/health is not demo-health/1, ready, airguard-lab: $health" >&2; exit 1; }
+echo "verify ok: in the pod, /api/health says demo-health/1, ready, airguard-lab"
 grep -q '"hosted":true' <<<"$(pod_get /api/info)" || { echo "verify FAILED: in the pod, /api/info does not say hosted" >&2; exit 1; }
 echo "verify ok: in the pod, /api/info says hosted"
-image_id=$(k -n "$NAMESPACE" get pod -l app=meridian-air-lab --field-selector=status.phase=Running -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')
+image_id=$(k -n "$NAMESPACE" get pod -l app=airguard-lab --field-selector=status.phase=Running -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')
 want_repo=${IMAGE%%@*}; want_repo=${want_repo%:*}
 case "$image_id" in *"${want_repo##*/}"*) ;; *) echo "verify FAILED: pod imageID '$image_id' does not match IMAGE $IMAGE" >&2; exit 1;; esac
 echo "verify ok: pod imageID is $image_id"

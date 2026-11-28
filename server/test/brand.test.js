@@ -1,5 +1,5 @@
-// The airline is AirGuard Airlines (owner, 2026-11-28; it was Meridian Air). Brand text only: the repo, shelf id, /meridian-air/ route, schema ids and the
-// SIEM marker prefix keep "meridian-air" until the repo-rename step, and "Meridian Air LAB" is the lab's own name (README title, shelf name, PingOne app names).
+// The airline is AirGuard Airlines (owner, 2026-11-28; it was Meridian Air). The repo is airguard-LAB; the /meridian-air/ route, schema ids, the PingOne app names
+// ("Meridian Air LAB Sign-in" / "... Agent") and the SIEM marker prefix keep "meridian-air" on purpose (the list is in scripts/repo.test.mjs).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,7 +8,7 @@ import { DEFAULT_CAST, VERTICALS } from '../src/cast.js';
 import { get, post, W, withServer } from './helpers.js';
 
 const root = join(import.meta.dirname, '..', '..');
-const RETIRED = /Meridian Air(?! LAB)/i;
+const RETIRED = /Meridian Air(?! LAB (Sign-in|Agent))/i;
 // Everything a viewer can read, minus the SIEM marker (`meridian-air-<12 hex>`, a search key for evidence already written).
 const readable = (v) => JSON.stringify(v).replace(/meridian-air-[0-9a-f]{12}/g, '');
 

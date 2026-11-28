@@ -448,14 +448,14 @@ export default function App() {
             theme={{ value: theme, onChange: setTheme }}
             present={{ active: presenter, onToggle: () => setPresenter((v) => !v), label: "Presenter (P)" }}
             talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
-            help={{ href: "https://github.com/curtismu7/meridian-air-LAB#readme" }}
+            help={{ href: "https://github.com/curtismu7/airguard-LAB#readme" }}
             version={info?.version || null}
             onReset={reset}
             showSignIn={mode === "live" && realLevel === "full"}
             signedIn={{ subject: signedIn ? (signin?.user?.name || "demo user") : null, onSignIn: () => setSignOpen(true), onSignOut: signOut }}
             extra={<><button type="button" aria-expanded={qcOpen} aria-controls={qcOpen && current === "agent" && !page ? "quick-config" : undefined} onClick={() => { setQcOpen((v) => !v); if (page || current !== "agent") select("agent"); }} data-testid="qc-open">Quick Config</button><StoryToggle key={toggleKey} prefix={STORY_PREFIX} onChange={onStoryView} /></>}          >
             <ShelfLink url={info?.shelfUrl} headers={() => ({ "x-workspace": workspaceId() })} />
-            <VerifyMark id="meridian-air-lab" headers={() => ({ "x-workspace": workspaceId() })} />
+            <VerifyMark id="airguard-lab" headers={() => ({ "x-workspace": workspaceId() })} />
           </TopMenu>
           {storyOn ? <StoryBoundary onExit={leaveStory}><Suspense fallback={null}><StoryRoot mode={mode === "live" ? "real" : "mock"} ready={Boolean(mode)} onExit={leaveStory} prefix={STORY_PREFIX} /></Suspense></StoryBoundary> : null}
           {hostedOnly && <span className="seg__note" id="real-hosted-note" data-testid="real-hosted-note">{HOSTED_REAL_NOTE}</span>}
