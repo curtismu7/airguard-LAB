@@ -70,7 +70,7 @@ export const FULL_PAGES = ["sequence", "reel"];
 export const MODE_LINES = {
   mock: "Simulated: a mock engine produces every token, hop and decision offline, and the tokens are labelled MOCK. Thresholds, personas and event staging are lab-invented; no tenant, gateway or identity provider is touched.",
   hosted: "Hosted and simulated: this is the hosted copy, mock only. No tenant, gateway, identity provider or model is reached, and Real is not available here; your runs are kept apart by a workspace id in this browser tab.",
-  realFull: "You sign in for real, and a run gets the agent's token and two token exchanges from your PingOne and calls the SE Agent Gateway, for the use cases the SE server serves; MA4, MA5, MA6, MA9 and MA11 also reach the partner agent, the Agent Registry, the CIBA app or the SIEM when their settings are filled. The rest run Mock and say why, every hop says REAL, MOCK or NOT RUN, and any other human approval is simulated.",
+  realFull: "You sign in for real; a run gets the agent's token and two token exchanges from your PingOne, then calls the SE Agent Gateway, for use cases the SE server serves. MA4, MA5, MA6 and MA9 also need their own settings; the rest run Mock, other approvals are simulated, and each hop says REAL, MOCK or NOT RUN.",
   realIdp: "A run makes two real calls to your PingOne (discovery and a client-credentials token, shown masked): identity provider only. The rest of the use case is not run.",
 };
 const PRESENTER_TALK = { agent: ["say-first", "tracks", "delegation", "live"], runs: ["honesty"], diagram: ["delegation", "obligations", "attacks"], talk: [], extra: ["obligations", "honesty"] };

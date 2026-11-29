@@ -68,7 +68,7 @@ describe("header, Real-or-mock modal and side nav", () => {
     await waitFor(() => expect(screen.getByTestId("mode-modal").getAttribute("data-mode")).toBe("real"));
     expect(screen.getByTestId("mode-modal").textContent).toMatch(/REAL/);
     expect(screen.getByTestId("mode-modal").textContent).toContain(MODE_LINES.realFull);
-    expect(screen.getByTestId("mode-modal").textContent).toMatch(/any other human approval is simulated/);
+    expect(screen.getByTestId("mode-modal").textContent).toMatch(/other approvals are simulated/);
     expect(screen.getByTestId("mode-modal").textContent).toMatch(/MA6/);
   });
 
