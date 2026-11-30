@@ -201,11 +201,11 @@ def main():
             if STILLS and not live["on"]: return (live["end"] - clip["first"] - 0.05) + sum(sec for _, sec in stills)
             return max(0.0, time.monotonic() - clock0 - (clip["first"] + 0.05))
 
-        scene_labels = {}
+        scene_labels = {}; rail_labels = {}
         def set_rail(uc, step, steps):
             """The chapter rail under the bubbles and every slide, at this scene and step (RAIL=1). The clock is the video's own."""
-            if not RAIL or uc not in scene_labels: return
-            page.evaluate("o => window.__cm.rail(o)", dict(scenes=[dict(key=u, label=scene_labels[u]) for u in SCENES], index=SCENES.index(uc), step=step, steps=steps, elapsed=chapters.clock(video_t())))
+            if not RAIL or uc not in rail_labels: return
+            page.evaluate("o => window.__cm.rail(o)", dict(scenes=[dict(key=u, label=rail_labels[u]) for u in SCENES], index=SCENES.index(uc), step=step, steps=steps, elapsed=chapters.clock(video_t())))
 
         def snap(name):
             if REHEARSE and shots:
@@ -378,6 +378,7 @@ def main():
         if not DETAIL: bubble("signin", target='[data-testid="mode-select"]', prefer="below")
         for uc in SCENES:
             scene_labels[uc] = chapters.scene_label((SLIDES.get(uc.lower()) or {}).get("title") or uc) or uc
+            rail_labels[uc] = chapters.rail_label(uc, (SLIDES.get(uc.lower()) or {}).get("title") or uc) or uc
         marks.append((0.0, "Intro"))
         for uc in SCENES:
             slide = SLIDES.get(uc.lower())

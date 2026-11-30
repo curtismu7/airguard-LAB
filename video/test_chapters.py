@@ -1,6 +1,6 @@
 import sys, unittest
 sys.path.insert(0, __import__("os").path.dirname(__file__))
-from chapters import scene_label, clock, chapters_text
+from chapters import scene_label, clock, chapters_text, rail_label, RAIL_SHORT, RAIL_MAX
 
 class Labels(unittest.TestCase):
     def test_strips_id_and_takes_text_before_the_dash(self):
@@ -12,6 +12,18 @@ class Labels(unittest.TestCase):
         self.assertLessEqual(len(out), 28); self.assertTrue(out.endswith("…")); self.assertNotIn("  ", out)
     def test_empty_and_odd_titles_do_not_crash(self):
         self.assertEqual(scene_label(""), ""); self.assertEqual(scene_label(None), ""); self.assertEqual(scene_label("MA3"), "MA3")
+
+class RailLabels(unittest.TestCase):
+    def test_every_short_name_fits_the_rail(self):
+        for k, v in RAIL_SHORT.items(): self.assertLessEqual(len(v), RAIL_MAX, k)
+    def test_every_scene_has_a_short_name(self):
+        import re
+        src = open(__import__("os").path.join(__import__("os").path.dirname(__file__), "take.py")).read()
+        ids = re.search(r"^SCENES = \[(.*?)\]", src, re.M).group(1)
+        for sid in re.findall(r'"(MA\d+)"', ids): self.assertIn(sid, RAIL_SHORT)
+    def test_unknown_scene_is_cut_at_the_rail_limit_not_the_chapter_limit(self):
+        out = rail_label("MA99", "MA99 · A runaway batch job hits a wall — more")
+        self.assertLessEqual(len(out), RAIL_MAX); self.assertTrue(out.endswith("…"))
 
 class Clock(unittest.TestCase):
     def test_formats(self):
