@@ -32,6 +32,28 @@ This cut is a sample: the simulated rehearsal, every hop produced by the demo's 
 
 ---
 
+# Slide: opening-short
+
+## Header
+AirGuard Airlines: agents on a trust plane
+
+## Title
+Agents act on their own. Who watches them?
+
+## Lead
+A trust plane between every agent and everything it touches.
+
+## Column A: The obvious way
+- Each agent holds real credentials
+
+## Column B: This demo: a trust plane
+- Every call is checked and recorded
+
+## Verdict
+This cut is a sample: the simulated rehearsal, every hop produced by the demo's mock engine.
+
+---
+
 # Slide: ma1
 
 ## Title
