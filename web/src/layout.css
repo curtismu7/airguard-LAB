@@ -228,3 +228,15 @@ details.evwhy > .steps, details.evwhy > .plain, details.evwhy > .muted { margin:
 /* the Chat tab: the conversation alone, centered; detail lives on the Agent detail tab */
 .chatpage { display: grid; justify-items: center; padding: 16px 0 24px; }
 .chatpage .agentcol { width: min(720px, 100%); }
+
+/* Rule 27 panel in the evidence column: the vendored panel stacks its table by VIEWPORT width (760px), but here the column is about 590px wide at a 1280px
+   viewport, so the Outcome pill ran over the Message. The same stacked layout, switched on by the column's own width. The vendored file is not edited. */
+.ro-host { container-type: inline-size; }
+@container (max-width: 900px) {
+  .ro-host .ro-table, .ro-host .ro-table tbody, .ro-host .ro-table tr, .ro-host .ro-table td { display: block; width: 100%; }
+  .ro-host .ro-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ro-host .ro-row { margin: 10px 0 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  .ro-host .ro-row td { border-bottom: 0; padding: 4px 10px; }
+  .ro-host .ro-row td::before { content: attr(data-label); display: block; font-size: 0.75rem; font-weight: 700; color: var(--muted); }
+  .ro-host .ro-xrow td { border: 1px solid var(--border); border-top: 0; border-radius: 0 0 8px 8px; padding: 8px 10px; }
+}
