@@ -60,8 +60,23 @@ class Payload(unittest.TestCase):
 
     def test_a_captions_slide_in_the_shared_overlays_shape(self):
         p = story_bridge.slide_payload(self.CFG, "/nonexistent")
-        self.assertEqual(p, {"image": None, "header": None, "title": "T", "lead": "L", "verdict": "V", "wide": False, "colA": {"heading": "A", "lines": ["a1"]}, "colB": {"heading": "B", "lines": ["b1", "b2"]}})
+        self.assertEqual(p, {"image": None, "header": None, "title": "T", "lead": "L", "verdict": "V", "wide": False, "style": None, "colA": {"heading": "A", "lines": ["a1"]}, "colB": {"heading": "B", "lines": ["b1", "b2"]}})
         self.assertEqual(story_bridge.slide_payload({**self.CFG, "header": "A2A"}, "/nonexistent")["header"], "A2A")   # rule 29: the first page names the demo
+        self.assertEqual(story_bridge.slide_payload({**self.CFG, "style": "receipt"}, "/nonexistent")["style"], "receipt")   # the run receipt (shared overlay style)
+
+    def test_the_rail_is_exposed_to_take_py(self):
+        self.assertIn("rail: (o) => ov.rail(o)", story_bridge.GLUE_BODY)
+
+    def test_the_proof_strip_and_the_shared_checks_are_exposed_to_take_py(self):
+        self.assertIn("proof: (o) => ov.proof(o)", story_bridge.GLUE_BODY)
+        for fn in ("compareCheck", "compareDiff", "basisCheck", "proofCounts", "proofCells"): self.assertIn(f"{fn}: {fn}", story_bridge.GLUE_BODY)
+        self.assertIn("function proofCounts", story_bridge.overlay_script())   # proof.js is loaded as a classic script, byte for byte apart from `export`
+
+    def test_a_compare_slide_carries_the_two_sides_and_no_columns(self):
+        cfg = {"title": "T", "lead": "L", "verdict": "V", "style": "compare", "left": {"outcome": "allowed"}, "right": {"outcome": "refused"}, "diff": "One field differs: tool"}
+        p = story_bridge.slide_payload(cfg, "/nonexistent")
+        self.assertEqual((p["style"], p["colA"], p["colB"], p["left"], p["right"], p["diff"]), ("compare", None, None, {"outcome": "allowed"}, {"outcome": "refused"}, "One field differs: tool"))
+        self.assertNotIn("left", story_bridge.slide_payload(self.CFG, "/nonexistent"))   # an ordinary slide is unchanged
 
     def test_an_image_comes_from_the_local_assets_folder_as_a_data_uri(self):
         with tempfile.TemporaryDirectory() as d:
@@ -82,7 +97,14 @@ class Wording(unittest.TestCase):
         self.assertEqual(o["col_a_lines"], ["x"]); self.assertEqual(c["title"], "C")
         self.assertEqual(o["header"], "H"); self.assertIsNone(c["header"])
         self.assertEqual(slides["part2"]["image"], "console.jpg"); self.assertTrue(slides["part2"]["wide"]); self.assertEqual(slides["part2"]["col_a_lines"], ["x", "z"])
-        self.assertEqual(steps, {"p1_intro": {"title": "Ask", "text": "Type."}})
+        self.assertEqual(steps, {"p1_intro": {"title": "Ask", "text": "Type.", "basis": None}})
+
+    def test_compare_slides_and_basis_chips_come_through(self):
+        story = {**self.STORY, "slides": {"compare": {"style": "compare", "title": "T", "lead": "l", "verdict": "v", "colA": None, "colB": None, "leftHop": "MA1:gateway-check", "rightHop": "MA3:gateway-check"}},
+                 "steps": {"s": {"title": "t", "text": "x", "basis": {"kind": "spec", "source": "MCP 2025-11-25"}}}}
+        _, _, steps, slides = captions.from_captions(story)
+        self.assertEqual((slides["compare"]["left_hop"], slides["compare"]["right_hop"], slides["compare"]["col_a_lines"]), ("MA1:gateway-check", "MA3:gateway-check", []))
+        self.assertEqual(steps["s"]["basis"], {"kind": "spec", "source": "MCP 2025-11-25"})
 
     def test_a_document_missing_a_part_is_an_error(self):
         self.assertRaises(ValueError, captions.from_captions, {"opening": {}})

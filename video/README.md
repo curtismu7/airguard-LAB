@@ -38,3 +38,33 @@ key fact and decision), so it always matches what the run did. Collapsed request
 Needs node (with the repo's `node_modules`), python3 with playwright and pillow, ffmpeg, and tesseract (`brew install tesseract`). `out/` and `assets/` are gitignored. This lab's scenes show no real tenant data in the mock cut, so no `assets/` console screenshots or `.redacted.jpg` pairs are needed; if a Real cut ever puts a hostname, client id or policy name on screen, follow the masking rules in the A2A lab's `video/README.md` and `onscreen_mask.py`'s leak checks (already wired into `take.py`).
 
 The first page of a published video is its title (rule 29). `take.py` cuts each headless recording to start just before the first slide is drawn, and to stop just after the closing slide has been held; the window is in `result.json` as `clip`. So the app page the recording opens on is not in the video. The take refuses to claim success (`result.json`) unless all 7 scene runs completed with their expected evidence lines and the on-screen mask found no leaks; sign-in uses the lab's mock sign-in (`ALLOW_MOCK_SIGNIN=1` must be set, and the lab must be in Mock mode unless `HEADLESS_REAL=1`).
+
+**Chapter rail (owner, 2026-11-29, on by default):** every take draws a rail along the bottom, one segment per scene with the current scene named and the video's own clock, under the caption bubbles and under every slide (so the opening and closing slides stay clean). `RAIL=0` records without it. Every take also writes `chapters.txt` beside the video (`0:00 Intro`, one line per scene, a `Close` line; empty if fewer than 3 chapters of at least 10 s) and lists the scene start times in `result.json` under `scenes`. The scene names come from the intro slides' titles in `captions.md` (the part before the dash), so a wording change renames the chapter.
+
+## Three lengths from one script (owner idea 7, 2026-11-30)
+
+`LENGTH=short|medium|full` (default `full`, what the take always was) picks a **recipe** in `lengths.py`: a scene set, whether each scene also shows the movie reel, a speed name from the shared `hold.js` (`slower` / `normal` / `faster`: the live Story's own speeds, never a number of ours) and, for the short cut, a shorter opening slide (`# Slide: opening-short` in `captions.md`).
+
+| Length | Target | Scenes | Speed | Reel step | Opening |
+|---|---|---|---|---|---|
+| `short` | 1:30 | MA1 (a permit), MA3 (a refusal with its reason), MA6 (a person approves big money) | faster (x0.67) | skipped | `opening-short` |
+| `medium` | 5:00 | MA1, MA2, MA3, MA6, MA7, MA10 (front door, LLM keys, budget refusal, human approval, the attack, keys that never touch the agents) | normal | yes | the usual one |
+| `full` | 11:30 (Real) | all eleven | normal | yes | the usual one |
+
+**Each length is its own take and its own file, not a cut of the long one.** The chapter rail is baked into the recorded frames (one segment per recorded scene), so cutting scenes out of a recording would leave a rail that names scenes the viewer never sees; re-drawing it over a cut is possible but means re-encoding and a second rail code path for no gain, since a take costs minutes. Every length passes every gate (wording hash, masking, redacted stills, frame review, owner approval) on its own file.
+
+**The length check.** `result.json` carries `length`, `speed`, `hold_factor`, `target_s`, `duration_s` (what the viewer watches), `run_wait_s` (time spent waiting for the lab to answer a run: reported, not counted, so a slow Real gateway cannot fail a good take) and `net_s` (= duration minus run wait). The take is `ok: false` when `net_s` is not within 10% of the target. `full` has a target only for a Real take (690 s, the Real overview); a mock sample of it has no gateway latency, so its length is reported and not gated. A hand-picked `SCENES_ONLY` list or a `CUT=detail|stills` take is reported, never gated. A rehearsal records nothing and so has no duration: it writes `holds_s` and `predicted_s` (the shared holds summed, plus a per-scene overhead calibrated on recordings, plus the 0.8 s clip tail).
+
+**chapters.txt in the short cut.** Chapters need 10 s and at least three. The short cut's opening slide is under 10 s, so it merges forward (the first scene starts the list at 0:00 and keeps its name); the Close line is left out. The short cut therefore ships `0:00 The passenger books / 0:31 The CFO sleeps at night / 0:58 The $4,000 refund`.
+
+**Wording.** `# Slide: opening-short` is new wording in `captions.md` (a shorter lead, one line per column, the same sample verdict): the owner approves it with the rest of the wording, and the live Story ignores it (it is a slide key, not a step).
+
+**Recorded and predicted (2026-11-30, mock SAMPLE, monitor profile):**
+
+| Length | Recorded | Predicted from the holds |
+|---|---|---|
+| short | **yes: 91.2 s (net 90.3 s, target 90 s)**; an earlier take 90.5 s | 89.5 s from the rehearsal (the per-scene overhead was calibrated on the full sample and the no-reel saving on these two takes) |
+| medium | **not recorded** | 297.5 s (267.3 s of holds + 6 scenes), target 300 s. Interpolated from the full sample's calibration, not measured |
+| full | not re-recorded here; the 2026-11-29 mock sample was 508.2 s | 508.7 s (the overhead was fitted to it, so this is not an independent check) |
+
+Re-calibrate `SCENE_OVERHEAD_S` / `NO_REEL_SAVING_S` in `lengths.py` after a recorded medium take.

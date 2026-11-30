@@ -29,7 +29,8 @@ export const STEPS = [
 // Bubbles only Story has (the video has no such scene): the per-scene evidence bubbles, numbered with the rest.
 export const STORY_ONLY = SCENES.map((uc) => `${uc.toLowerCase()}_evidence`);
 // Wording only the video uses: the per-scene intro slides (title, products used, value), shown by take.py before each scene. The demo's story does not show them.
-export const VIDEO_ONLY = SCENES.map((uc) => uc.toLowerCase());
+// 'opening-short' is the short cut's own opening slide (video/lengths.py, LENGTH=short); 'observability' and 'compare' are the closing slides only the recorded video draws. Wording only the video uses.
+export const VIDEO_ONLY = [...SCENES.map((uc) => uc.toLowerCase()), 'observability', 'compare', 'opening-short'];
 
 // What the parity test hands to captions.js parity(): the caption keys this script needs.
 export function scriptKeys() {

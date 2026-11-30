@@ -35,8 +35,8 @@ test('story: the parity check really fails when the wording and the script drift
 
 test('story: the bubbles come in the same order as in take.py, and the scene order matches', () => {
   const video = readFileSync(join(root, 'video/take.py'), 'utf8');
-  const m = video.match(/SCENES = \[([^\]]+)\]/);
-  assert.ok(m, 'take.py declares SCENES');
+  const m = video.match(/CATALOG = \[([^\]]+)\]/);   // the full catalog; LENGTH recipes (video/lengths.py) pick subsets of it
+  assert.ok(m, 'take.py declares CATALOG');
   const scenes = m[1].split(',').map((s) => s.trim().replace(/["']/g, ''));
   // The script's scene bubbles, in the video's tour order.
   const sceneBubbles = STEPS.filter((s) => s.type === 'bubble' && /^ma\d+$/.test(s.key)).map((s) => s.key);

@@ -32,6 +32,28 @@ This cut is a sample: the simulated rehearsal, every hop produced by the demo's 
 
 ---
 
+# Slide: opening-short
+
+## Header
+AirGuard Airlines: agents on a trust plane
+
+## Title
+Agents act on their own. Who watches them?
+
+## Lead
+A trust plane between every agent and everything it touches.
+
+## Column A: The obvious way
+- Each agent holds real credentials
+
+## Column B: This demo: a trust plane
+- Every call is checked and recorded
+
+## Verdict
+This cut is a sample: the simulated rehearsal, every hop produced by the demo's mock engine.
+
+---
+
 # Slide: ma1
 
 ## Title
@@ -293,6 +315,9 @@ A simulated traveler signs in
 ## Text
 The sign-in here is the mock engine's: no real identity provider is called, but the run records the identity every hop acts as, exactly as a live run would.
 
+
+## Basis
+simulated
 ---
 
 # Step: sample_ma1
@@ -303,6 +328,9 @@ The sign-in here is the mock engine's: no real identity provider is called, but 
 ## Text
 One sentence from the customer. The simulated agent plans, the simulated gateway authorizes, the booking is made — every hop on screen. Nothing here touched a live tenant.
 
+
+## Basis
+simulated
 ---
 
 # Step: sample_ma2
@@ -323,6 +351,9 @@ The LLM key the agent uses is minted by the broker, scoped and expiring. The moc
 ## Text
 A prompt injection, typed as a customer. The simulated gateway refuses with a policy reason and a 403, not a leaked itinerary. The mock engine's decision, recorded like a real one.
 
+
+## Basis
+simulated
 ---
 
 # Step: sample_ma5
@@ -343,6 +374,9 @@ A $4,120 refund needs a human (simulated)
 ## Text
 The agent cannot approve this. The approval goes to a person by CIBA, the agent waits, and the decision is on the record before the money moves — all simulated here.
 
+
+## Basis
+simulated
 ---
 
 # Step: sample_ma4
@@ -373,6 +407,9 @@ A runaway batch job hits a wall (simulated)
 ## Text
 "Run the nightly analytics batch" — and the simulated rate limit refuses the loop in seconds. Budgets set per agent key, by finance. The mock engine's decision, recorded like a real one.
 
+
+## Basis
+simulated
 ---
 
 # Step: sample_ma8
@@ -483,6 +520,12 @@ A partner agent, across the trust boundary
 ## Text
 The delegated chain is presented to the gateway — who is acting, on whose behalf — and the gateway decides what crosses. (In the lab's Real mode this leg is a live AWS agent.)
 
+
+## Basis
+spec
+
+## Source
+RFC 8693 §4.1
 ---
 
 # Step: ma9
@@ -544,6 +587,56 @@ Proof, by marker, in their own stack
 
 
 
+
+# Slide: compare
+
+## Style
+compare
+
+## Left hop
+MA1:gateway-check
+
+## Right hop
+MA3:gateway-check
+
+## Header
+The gateway, answering two calls
+
+## Title
+An allowed call and a refused call
+
+## Lead
+Both sides are the gateway's own check, from two runs of this lab (MA1 and MA3). They are two different calls, so this shows two outcomes side by side, not one request with a single field changed.
+
+## Verdict
+Mock runs: both outcomes are simulated by the demo's engine. The refusal names a reason; where the record holds no policy decision, the slide says so.
+
+---
+
+# Slide: observability
+
+## Style
+receipt
+
+## Header
+Before we close
+
+## Title
+What this run left behind
+
+## Lead
+The lab's own record of the runs you just watched: one row per decision, with the time the lab recorded it.
+
+## Column A: A permitted run
+- Filled in by the recording from the run's own record
+
+## Column B: A refused run
+- Filled in by the recording from the run's own record
+
+## Verdict
+Mock run: every row is a stand-in the demo's engine computed, tagged simulated. A layer the lab cannot see is shown as not logged. Ids and tokens are masked; times are when the lab recorded the run, UTC.
+
+---
 
 # Closing Slide
 

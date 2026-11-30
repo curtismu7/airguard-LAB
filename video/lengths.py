@@ -1,0 +1,49 @@
+"""Three lengths from one script (owner idea 7, 2026-11-30): LENGTH=short|medium|full picks a RECIPE for take.py. Pure: no browser, no clock.
+
+A recipe is a scene set, whether each scene also shows the movie reel, a speed name from the shared hold.js (slower / normal / faster: the live Story's own speeds, never a number of ours) and, for the short cut, a
+shorter opening slide. Each length is its OWN take and its own file: the chapter rail is baked into the recorded frames (one segment per recorded scene), so cutting scenes
+out of a longer recording would leave a rail that names scenes the viewer never sees. Every length passes every gate on its own file.
+
+  duration_s   the delivered video's length (what the viewer watches)
+  run_wait_s   the time the take spent waiting for the lab to answer a run (a Real run can take seconds; a mock run is instant). It is reported and NOT counted against the target:
+               the target is the scripted length, and a slow gateway must not make a good take fail
+  net_s        duration_s - run_wait_s: what the target is checked against, within TOLERANCE (10%)
+"""
+TOLERANCE = 0.10
+CLIP_TAIL_S = 0.8        # take.py ends the clip this long after the closing slide has been held
+SCENE_OVERHEAD_S = 4.9   # per scene, besides the holds: the select, the settle, expanding the hops, opening the reel. Calibrated on the 2026-11-29 full mock sample: 508.2 s measured, 454.0 s of holds, 11 scenes
+NO_REEL_SAVING_S = 2.0   # per scene when the reel step is skipped (its page switches and waits). Calibrated on two recorded short samples (2026-11-30): net 89.8 s and 90.3 s for 80.9 s of holds, 3 scenes
+
+RECIPES = {
+    # The story in three scenes: a permit (MA1, one front door), a refusal with its reason (MA3, a budget cap), a human approving big money (MA6, CIBA + PingID).
+    "short":  dict(label="1:30", target_s=dict(sample=90, real=90), scenes=["MA1", "MA3", "MA6"], speed="faster", opening="opening-short", signin=False, reel=False),
+    # The pillars in six: front door, LLM routing and virtual keys, the budget refusal, the human approval, the attack blocked, keys that never touch the agents.
+    "medium": dict(label="5:00", target_s=dict(sample=300, real=300), scenes=["MA1", "MA2", "MA3", "MA6", "MA7", "MA10"], speed="normal", opening=None, signin=True, reel=True),
+    # What exists: all eleven scenes. 11:30 is the Real overview; a mock sample has no gateway latency, so its length is reported but not gated.
+    "full":   dict(label="11:30", target_s=dict(sample=None, real=690), scenes=["MA1", "MA2", "MA3", "MA4", "MA5", "MA6", "MA7", "MA8", "MA9", "MA10", "MA11"], speed="normal", opening=None, signin=True, reel=True),
+}
+LENGTHS = tuple(RECIPES)
+
+def recipe(name):
+    if name not in RECIPES: raise ValueError(f"LENGTH must be one of {', '.join(LENGTHS)}, not {name!r}")
+    return RECIPES[name]
+
+def target_for(name, real):
+    """The target in seconds for this length in this mode, or None when the length is reported but not gated."""
+    return recipe(name)["target_s"]["real" if real else "sample"]
+
+def net_seconds(duration_s, run_wait_s):
+    return max(0.0, float(duration_s) - float(run_wait_s or 0.0))
+
+def check_duration(name, duration_s, run_wait_s, real):
+    """(ok, message, target_s). ok is True when there is no target, or net_s is within TOLERANCE of it."""
+    t = target_for(name, real)
+    net = net_seconds(duration_s, run_wait_s)
+    if t is None: return True, f"{name}: {net:.0f}s scripted, no target in this mode (reported, not gated)", None
+    lo, hi = t * (1 - TOLERANCE), t * (1 + TOLERANCE)
+    if lo <= net <= hi: return True, f"{name}: {net:.0f}s scripted is within 10% of {t}s", t
+    return False, f"{name}: {net:.0f}s scripted is outside {lo:.0f}-{hi:.0f}s (target {t}s)", t
+
+def predict_seconds(hold_s, n_scenes, reel=True):
+    """The delivered length a take will have, from its holds (the shared formulas, summed) and the scenes it walks. Used by a rehearsal, which records nothing."""
+    return hold_s + n_scenes * (SCENE_OVERHEAD_S - (0 if reel else NO_REEL_SAVING_S)) + CLIP_TAIL_S

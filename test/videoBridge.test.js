@@ -25,3 +25,21 @@ test('video: the guarded take keeps only runs the lab survived (video/test_guard
   if (run.error && (run.error).code === 'ENOENT') { t.skip('python3 is not available here'); return; }
   assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
 });
+
+test('video: chapter marks are read from the scenes, in YouTube shape (video/test_chapters.py)', t => {
+  const run = spawnSync('python3', ['video/test_chapters.py'], { cwd: root, encoding: 'utf8', timeout: 120_000 });
+  if (run.error && (run.error).code === 'ENOENT') { t.skip('python3 is not available here'); return; }
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+});
+
+test('video: the receipt slide lines are built from the run records, never invented (video/test_receipt.py)', t => {
+  const run = spawnSync('python3', ['video/test_receipt.py'], { cwd: root, encoding: 'utf8', timeout: 120_000 });
+  if (run.error && (run.error).code === 'ENOENT') { t.skip('python3 is not available here'); return; }
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+});
+
+test('video: the three lengths, recipes and the duration check (video/test_lengths.py)', t => {
+  const run = spawnSync('python3', ['video/test_lengths.py'], { cwd: root, encoding: 'utf8', timeout: 120_000 });
+  if (run.error && (run.error).code === 'ENOENT') { t.skip('python3 is not available here'); return; }
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+});
