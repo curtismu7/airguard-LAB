@@ -3,6 +3,13 @@ import { InventedTag, Json, LiveTag, RealTag, Tag } from "./Bits";
 import HopList from "./HopList";
 import TokenView from "./TokenView";
 import GatewayTrace from "../gateway-trace/GatewayTrace";
+import RunObservability from "../run-observability/RunObservability";
+
+// Rule 27: where this lab's own logs live and where they stream (the README says the same). The lab reads no product logs.
+export const RUN_OBS_STREAMS = [
+  { product: "AirGuard Airlines lab server (this lab)", lives: "the lab container's stdout: one timestamped line per decision (step, actor, result, run id; never a token)", streams: "the family log collector, then a SIEM, when the collector is set to watch this container (the lab does not ship them itself)" },
+  { product: "PingOne, the Agent Gateway, PingOne Authorize, the Agent Registry", lives: "not read by this lab: Mock computes them, and Real shows only the answers the lab received", streams: "nothing to stream from here" },
+];
 
 // The honest refusal text for each answer the API can give instead of a run. The server's own detail is shown as it is.
 const REFUSAL = {
@@ -80,6 +87,8 @@ export function RunResult({ run }) {
       {isLive && <NotRun notRun={run.notRun} />}
       <HopList hops={run.hops} traceparent={run.traceparent} />
       {run.gatewayTrace?.length > 0 && <GatewayTrace exchanges={run.gatewayTrace} source={isReal ? "real" : "mock"} />}
+      {/* Rule 27: what each layer decided for this run. `source` is the mode of what ran (a Real-mode use case can stay Mock), never the toggle. */}
+      {run.runObservability && <div className="ro-host"><RunObservability record={run.runObservability} source={run.mode === "live" ? "real" : "mock"} streams={RUN_OBS_STREAMS} /></div>}
       <h3 className="panel__sub">Tokens</h3>
       <TokenView tokens={run.tokens} />
     </section>
