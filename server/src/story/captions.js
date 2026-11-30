@@ -91,6 +91,7 @@ export function parseCaptions(text) {
       const key = heading.slice(5).trim();
       if (steps[key]) fail(`step "${key}" appears twice`);
       if (!fields.Title || !fields.Text) fail(`step "${key}" needs both a "## Title" and a "## Text" section`);
+      if (fields.Style) fail(`step "${key}" has "## Style": a style belongs on a slide, not on a step`);
       steps[key] = { title: fields.Title, text: fields.Text };
       const basis = basisOf(fields, key); if (basis) steps[key].basis = basis;
     } else fail(`unrecognised section heading "# ${heading}" (expected "Opening Slide", "Closing Slide", "Slide: <key>", "Step: <key>" or "Basis: required")`);

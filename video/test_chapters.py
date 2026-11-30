@@ -13,13 +13,23 @@ class Labels(unittest.TestCase):
     def test_empty_and_odd_titles_do_not_crash(self):
         self.assertEqual(scene_label(""), ""); self.assertEqual(scene_label(None), ""); self.assertEqual(scene_label("MA3"), "MA3")
 
+class ShortOpening(unittest.TestCase):
+    def test_a_short_first_chapter_merges_forward_so_the_first_scene_keeps_its_name(self):
+        m = [(0.0, "Intro"), (6.7, "Booking"), (31.3, "Budget"), (57.9, "Approval"), (83.0, "Close")]
+        self.assertEqual(chapters_text(m, 90.5), "0:00 Booking\n0:31 Budget\n0:57 Approval\n")
+    def test_a_long_opening_is_still_its_own_chapter(self):
+        m = [(0.0, "Intro"), (19.7, "Booking"), (62.9, "Budget"), (107.6, "Approval")]
+        self.assertEqual(chapters_text(m, 160), "0:00 Intro\n0:19 Booking\n1:02 Budget\n1:47 Approval\n")
+    def test_too_few_chapters_after_merging_gives_nothing(self):
+        self.assertEqual(chapters_text([(0, "Intro"), (5, "A"), (30, "B")], 60), "")
+
 class RailLabels(unittest.TestCase):
     def test_every_short_name_fits_the_rail(self):
         for k, v in RAIL_SHORT.items(): self.assertLessEqual(len(v), RAIL_MAX, k)
     def test_every_scene_has_a_short_name(self):
         import re
         src = open(__import__("os").path.join(__import__("os").path.dirname(__file__), "take.py")).read()
-        ids = re.search(r"^SCENES = \[(.*?)\]", src, re.M).group(1)
+        ids = re.search(r"^CATALOG = \[(.*?)\]", src, re.M).group(1)
         for sid in re.findall(r'"(MA\d+)"', ids): self.assertIn(sid, RAIL_SHORT)
     def test_unknown_scene_is_cut_at_the_rail_limit_not_the_chapter_limit(self):
         out = rail_label("MA99", "MA99 · A runaway batch job hits a wall — more")
@@ -34,7 +44,7 @@ class Chapters(unittest.TestCase):
     def test_first_chapter_is_zero_and_list_is_youtube_shaped(self):
         self.assertEqual(chapters_text(self.M, 200), "0:00 Intro\n0:14 Front door\n1:00 Booking\n2:20 Tool list\n")
     def test_a_short_chapter_is_merged_into_the_one_before(self):
-        out = chapters_text([(0, "Intro"), (5, "Blip"), (30, "A"), (90, "B")], 200)
+        out = chapters_text([(0, "Intro"), (20, "Blip"), (25, "A"), (90, "B")], 200)
         self.assertNotIn("Blip", out); self.assertEqual(out.splitlines()[0], "0:00 Intro")
     def test_a_too_short_tail_is_dropped_so_the_last_chapter_is_long_enough(self):
         out = chapters_text(self.M + [(195, "Close")], 200)

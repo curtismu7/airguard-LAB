@@ -24,12 +24,14 @@ def clock(seconds):
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 def chapters_text(marks, total, min_len=10.0):
-    """marks: [(seconds_from_video_start, label)] in order. The first is moved to 0:00 (the opening slide is the first frame). A chapter shorter than `min_len`
-    is merged into the one before it. total: the video's length in seconds (the last chapter is checked against it). Returns the text, or '' if fewer than 3 chapters remain."""
-    kept = []
-    for t, label in marks:
-        if not kept: kept.append([0.0, label]); continue
-        if t - kept[-1][0] < min_len: continue
-        kept.append([float(t), label])
-    if len(kept) > 1 and total is not None and total - kept[-1][0] < min_len: kept.pop()
-    return "" if len(kept) < 3 else "\n".join(f"{clock(t)} {label}" for t, label in kept) + "\n"
+    """marks: [(seconds_from_video_start, label)] in order. The first is moved to 0:00 (the opening slide is the first frame). A chapter shorter than `min_len` is merged:
+    into the one before it, or, for the FIRST chapter (a short opening slide, as in the short cut), into the one after it, which then starts at 0:00 (a short opening must not
+    swallow the first scene's name). total: the video's length in seconds (the last chapter is measured against it). Returns the text, or '' if fewer than 3 chapters remain."""
+    ch = [[0.0 if i == 0 else float(t), label] for i, (t, label) in enumerate(marks)]
+    while len(ch) > 1:
+        ends = [c[0] for c in ch[1:]] + [total if total is not None else float("inf")]
+        short = next((i for i, c in enumerate(ch) if ends[i] - c[0] < min_len), None)
+        if short is None: break
+        if short == 0: ch.pop(0); ch[0][0] = 0.0      # the opening is too short to be a chapter: the first scene starts the list
+        else: ch.pop(short)                            # merged into the one before (a last chapter too short to matter is simply left out)
+    return "" if len(ch) < 3 else "\n".join(f"{clock(t)} {label}" for t, label in ch) + "\n"

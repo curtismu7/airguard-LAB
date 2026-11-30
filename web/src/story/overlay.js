@@ -140,7 +140,9 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
   const TAGS = { logged: ['logged', 'Logged'], simulated: ['simulated', 'Simulated'], response: ['reply', 'Reply'], reply: ['reply', 'Reply'], 'not logged': ['not-logged', 'Not logged'], 'not-logged': ['not-logged', 'Not logged'] };
   function receipt(o) {
     const rows = [...o.colA.lines, ...o.colB.lines].map((l) => { const m = LINE.exec(l); return m ? { t: m[1], who: m[2], tag: TAGS[m[3]] || null, text: m[4] } : { t: '', who: '', tag: null, text: l }; });
-    rows.sort((a, b) => (a.t && b.t ? (a.t < b.t ? -1 : a.t > b.t ? 1 : 0) : 0));   // stable: an unparsed row keeps its place
+    // Time order for the timed rows; an unparsed row keeps its own index (a comparator that answers 0 for it is not a consistent order and leaves timed rows out of order).
+    const timed = rows.filter((r) => r.t).sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0)); let k = 0;
+    rows.forEach((r, i) => { if (r.t) rows[i] = timed[k++]; });
     const paper = el('div', 'paper'); const tb = el('table', 'receipt'); tb.append(el('caption', '', 'Run receipt'));
     const times = rows.map((r) => r.t).filter(Boolean);
     if (times.length) { const th = el('thead'); const tr = el('tr'); const h = el('th', 'sub', `${times[0].slice(0, 8)} – ${times[times.length - 1].slice(0, 8)} UTC · ${rows.length} line${rows.length === 1 ? '' : 's'}`); h.colSpan = 3; tr.append(h); th.append(tr); tb.append(th); }
@@ -275,13 +277,17 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     const vw = view.innerWidth || 1200; const vh = (view.innerHeight || 800) - (railEl ? railEl.getBoundingClientRect().height : 0); let W = Math.round(470 * S); const vt = proofEl ? proofEl.getBoundingClientRect().height : 0;   // the proof strip is the top edge   // the chapter rail is the bottom edge: a highlight or bubble never sits under it
     const GAP = 26; const M = 12;
     const t = resolve(o.target); lastKey = boxKey(o);
-    if (scroll && t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });   // instant: a smooth scroll would be measured half way
+    if (scroll && t && t.scrollIntoView) {   // instant: a smooth scroll would be measured half way; the proof strip (top) and the chapter rail (bottom) are not part of the room the target may scroll into
+      const st = t.style; const pt = st.scrollMarginTop; const pb = st.scrollMarginBottom;
+      if (vt) st.scrollMarginTop = `${vt}px`; if (railEl) st.scrollMarginBottom = `${railEl.getBoundingClientRect().height}px`;
+      t.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }); st.scrollMarginTop = pt; st.scrollMarginBottom = pb;
+    }
     if (o.spot && t) zoomTo(t, o, vw, vh, vt);
     const r0 = t ? t.getBoundingClientRect() : null;
     // Clamp the highlight to the viewport: a target wider or taller than the screen (a floating panel dragged
     // partly off-screen, a modal that hangs over an edge) drew a red box cut off by the screen, which reads
     // as "the box is too small / off". What stays visible is exactly what is on screen.
-    const r = r0 ? { left: Math.max(r0.left, 0), top: Math.max(r0.top, vt), right: Math.min(r0.right, view.innerWidth || 1200), bottom: Math.min(r0.bottom, vh) } : null;
+    const r = r0 ? { left: Math.max(r0.left, 0), top: Math.min(Math.max(r0.top, vt), vh), right: Math.min(r0.right, view.innerWidth || 1200), bottom: Math.min(r0.bottom, vh) } : null;
     if (r) {
       const h = el('div', o.spot ? 'story-hl spot' : 'story-hl'); h.style.cssText = `left:${r.left - 5}px;top:${r.top - 5}px;width:${r.right - r.left + 10}px;height:${r.bottom - r.top + 10}px`;
       root().appendChild(h); els.push(h);

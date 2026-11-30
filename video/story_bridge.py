@@ -6,6 +6,7 @@ stripped, nothing else is changed), and gives take.py the three things it needs:
   overlay_script(scale, pill_text)  the init script that defines window.__cm (cap, slide, clear, rail, proof, scrollSlide), window.__storyHold (bubbleHold, slideHold) and
                                     window.__proof (the shared checks and counts: compareCheck, compareDiff, basisCheck, proofCounts, proofCells)
   slide_payload(cfg, assets_dir)    a captions slide (the flat shape captions.py returns) in the shape the shared overlay draws
+  speed_factor(page, name)          the shared speed (slower / normal / faster) as a multiplier of a hold
   hold_bubble / hold_slide          evaluate the shared hold formulas in the page (so Normal speed IS the live Story's Normal speed)
 Nothing here is a copy of shared logic: change the canonical files in AI-DEMO-Standalone/shared/story, re-vendor, and the video follows.
 """
@@ -31,7 +32,7 @@ GLUE_BODY = r"""
   const ov = createOverlay({ scale: S, follow: false });   // follow: false: a caption is drawn once and stays exactly there, as the video always did
   window.__cm = { clear: ov.clear, cap: (o) => ov.cap(o), slide: (o) => ov.slide(o), rail: (o) => ov.rail(o), proof: (o) => ov.proof(o), scrollSlide: ov.scrollSlide };
   window.__proof = { compareCheck: compareCheck, compareDiff: compareDiff, basisCheck: basisCheck, proofCounts: proofCounts, proofCells: proofCells };   // the shared proof.js: the take asks these BEFORE it draws
-  window.__storyHold = { bubbleHold: bubbleHold, slideHold: slideHold };
+  window.__storyHold = { bubbleHold: bubbleHold, slideHold: slideHold, speedFactor: speedFactor };
   // Stacking as before: caption bubble < the SAMPLE pill < a slide (the shared overlay's slide is one above its bubble, so the slide is raised one more).
   const css = `.story-slide{z-index:${OVERLAY_Z + 7} !important}
   .cm-pill{position:fixed;right:14px;bottom:12px;z-index:${OVERLAY_Z + 6};background:#1d232b;color:#f2f4f7;border:1px solid #3a4350;border-radius:999px;padding:4px 14px;font:700 13px system-ui,sans-serif;pointer-events:none}
@@ -70,3 +71,7 @@ def hold_bubble(page, text, lines=None):
 def hold_slide(page, payload):
     """Seconds a slide is held: the shared formula (the video's own, capped at 10)."""
     return float(page.evaluate("(p) => window.__storyHold.slideHold(p)", payload))
+
+def speed_factor(page, name):
+    """The shared Story speed as a multiplier of a hold (normal 1, faster 0.67, slower 1.5): the live Story's own numbers, read from the vendored hold.js."""
+    return float(page.evaluate("(n) => window.__storyHold.speedFactor(n)", name))

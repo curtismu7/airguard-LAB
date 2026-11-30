@@ -37,3 +37,9 @@ test('video: the receipt slide lines are built from the run records, never inven
   if (run.error && (run.error).code === 'ENOENT') { t.skip('python3 is not available here'); return; }
   assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
 });
+
+test('video: the three lengths, recipes and the duration check (video/test_lengths.py)', t => {
+  const run = spawnSync('python3', ['video/test_lengths.py'], { cwd: root, encoding: 'utf8', timeout: 120_000 });
+  if (run.error && (run.error).code === 'ENOENT') { t.skip('python3 is not available here'); return; }
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+});

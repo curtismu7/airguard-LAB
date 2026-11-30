@@ -24,6 +24,12 @@ describe("createOverlay: run receipt slide", () => {
     expect(document.querySelector(".receipt caption").textContent).toBe("Run receipt");
     expect(document.querySelector(".cols")).toBeNull();
   });
+  test("an unparsed row between timed rows does not break the time order (it keeps its own place)", () => {
+    const o = mk();
+    o.slide({ ...base, colA: { heading: "A", lines: ["14:05:00  gateway  [logged]  a", "No allowed row was recorded for this run."] }, colB: { heading: "B", lines: ["14:01:00  gateway  [logged]  b", "14:03:00  gateway  [logged]  c"] } });
+    const rows = [...document.querySelectorAll(".receipt tbody tr")];
+    expect(rows.map((r) => r.querySelector("td.t").textContent)).toEqual(["14:01:00", "", "14:03:00", "14:05:00"]);
+  });
   test("a line that does not parse stays as a plain row with no tag, and is never dropped", () => {
     const o = mk();
     o.slide({ ...base, colA: { heading: "A", lines: ["No allowed row was recorded for this run."] }, colB: { heading: "B", lines: ["14:00:00  gateway  [logged]  x"] } });
@@ -76,6 +82,15 @@ describe("createOverlay: chapter rail", () => {
     o.cap({ n: 1, total: 1, title: "t", text: "x", target: "#t" });
     // jsdom's window is 768 high: the box ends at 768 - 70 (+5 ring) = 703, not 773
     expect(parseFloat(document.querySelector(".story-hl").style.top) + parseFloat(document.querySelector(".story-hl").style.height)).toBe(703);
+  });
+  test("a target under the rail never gets a negative-height red box, and the scroll margins are put back", () => {
+    document.body.innerHTML = '<div id="t"></div>';
+    const t = document.getElementById("t"); t.getBoundingClientRect = () => ({ left: 100, top: 740, width: 300, height: 60, right: 400, bottom: 800 });
+    const o = mk(); o.rail({ scenes, index: 0, step: 0, steps: 1 });
+    document.querySelector(".story-rail").getBoundingClientRect = () => ({ height: 70 });
+    o.cap({ n: 1, total: 1, title: "t", text: "x", target: "#t" });
+    expect(parseFloat(document.querySelector(".story-hl").style.height)).toBeGreaterThanOrEqual(0);
+    expect(t.style.scrollMarginBottom).toBe(""); expect(t.style.scrollMarginTop).toBe("");
   });
   test("a label is text, not markup", () => {
     const o = mk(); o.rail({ scenes: [{ key: "x", label: "<b>x</b>" }], index: 0, step: 0, steps: 1 });

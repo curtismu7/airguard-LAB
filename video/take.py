@@ -17,8 +17,8 @@ Two cuts (owner, 2026-11-25), both on the Movie reel page (it reads easier than 
 import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import captions, chapters, onscreen_mask, receipt, proof_inputs
-from story_bridge import overlay_script, slide_payload as _slide_payload, hold_bubble, hold_slide as _hold_slide
+import captions, chapters, lengths, onscreen_mask, receipt, proof_inputs
+from story_bridge import overlay_script, slide_payload as _slide_payload, hold_bubble, hold_slide as _hold_slide, speed_factor
 
 OPENING_SLIDE = CLOSING_SLIDE = STEPS = SLIDES = None   # filled in main() from the lab's /api/captions (the one shared parser)
 MASK_SCRIPT = None   # the on-screen masking script, built in main() from the lab's .env
@@ -43,8 +43,14 @@ if CUT not in ("overview", "detail", "stills"): raise SystemExit(f"take.py: CUT 
 STILLS = CUT == "stills"
 DETAIL = CUT in ("detail", "stills")
 OUT = WORK / ("detail-stills.mp4" if STILLS else (("detail" if DETAIL else "take") + ".mp4" if HEADLESS_REAL else ("detail-sample.mp4" if DETAIL else "sample.mp4")))
-SCENES = ["MA1", "MA2", "MA3", "MA4", "MA5", "MA6", "MA7", "MA8", "MA9", "MA10", "MA11"]   # the full catalog, one intro slide before each (owner, 2026-11-25)
-if os.environ.get("SCENES_ONLY"): SCENES = [u.strip() for u in os.environ["SCENES_ONLY"].split(",") if u.strip() in SCENES]
+CATALOG = ["MA1", "MA2", "MA3", "MA4", "MA5", "MA6", "MA7", "MA8", "MA9", "MA10", "MA11"]   # the full catalog, one intro slide before each (owner, 2026-11-25)
+# Three lengths from one script (owner idea 7, 2026-11-30): LENGTH=short|medium|full picks a recipe (scene set, shared speed, short opening); default full is what the take always was.
+LENGTH = os.environ.get("LENGTH", "full")
+try: RECIPE = lengths.recipe(LENGTH)
+except ValueError as e: raise SystemExit(f"take.py: {e}")
+SCENES = list(RECIPE["scenes"])
+REEL = RECIPE["reel"] or DETAIL   # the short cut skips the movie-reel step of each scene (the detail walk is the reel, so it always keeps it)
+if os.environ.get("SCENES_ONLY"): SCENES = [u.strip() for u in os.environ["SCENES_ONLY"].split(",") if u.strip() in CATALOG]   # a hand-picked list overrides the recipe (and its length check)
 TOTAL = None   # set in main(): sign-in + 2 captions per scene (hops, reel) (overview cut)
 
 def log(*a):
@@ -107,6 +113,9 @@ def main():
         OPENING_SLIDE, CLOSING_SLIDE, STEPS, SLIDES = captions.load(APP, Path(__file__).parent / "captions.md")
     except ValueError as e:
         log("cannot read the wording:", e); raise SystemExit(f"take.py: {e}")
+    if RECIPE["opening"]:   # the short cut's own opening slide (captions.md "# Slide: opening-short"): a missing one is refused before anything is recorded
+        if RECIPE["opening"] not in SLIDES: raise SystemExit(f"take.py: LENGTH={LENGTH} needs the slide '# Slide: {RECIPE['opening']}' in video/captions.md (and a lab serving it)")
+        OPENING_SLIDE = SLIDES[RECIPE["opening"]]
     # Every take is masked (the sample too): real hosts from the lab's .env never reach the page.
     global MASK_SCRIPT
     env_file = Path(os.environ.get("MASK_ENV", str(Path.home() / "Development/meridian-air-LAB/.env")))
@@ -143,6 +152,20 @@ def main():
               + (window.__rail ? `.cm-pill{bottom:${Math.round(92 * S)}px !important}` : '');   // the chapter rail sits along the bottom: the SAMPLE pill rides above it
             document.documentElement.appendChild(st);
           });
+        """)
+        # A slide whose title or verdict cannot be read against its card is a bug of the shared overlay (the #782 conversion drew a white title on a --surface card, white in the light
+        # theme; the dark-card fix is in the shared sheets and arrives with the next re-vendor). Until then, and as a guard after it, the take reads the contrast of what the slide
+        # drew and gives an unreadable title or verdict the page's own text colour. A readable slide is never touched.
+        ctx.add_init_script("""
+          window.__fixSlideContrast = () => {
+            const rgb = (c) => (c.match(/[\\d.]+/g) || []).slice(0, 4).map(Number);
+            const lum = (c) => { const v = rgb(c).slice(0, 3).map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+            const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+            const card = document.querySelector('.story-slide .card:not(.rcpt)'); if (!card) return 0;
+            const bg = getComputedStyle(card).backgroundColor; let fixed = 0;
+            card.querySelectorAll('h1, .verdict').forEach((e) => { if (ratio(getComputedStyle(e).color, bg) < 3) { e.style.setProperty('color', 'var(--text)', 'important'); fixed += 1; } });
+            return fixed;
+          };
         """)
         if RECORD := (SAMPLE or HEADLESS_REAL) and not REHEARSE:   # the page's own video starts when the page is created: make it ours, so the clip window is measured from the same moment
             initial = list(ctx.pages); page = ctx.new_page(); clock0 = time.monotonic()
@@ -199,6 +222,9 @@ def main():
             page.select_option('[data-testid="mode-select"]', "mock"); page.wait_for_timeout(800)
             log("switched to mock for the sample cut")
         count = {"n": 0}
+        HOLD = speed_factor(page, RECIPE["speed"])   # the shared speed for this length (hold.js SPEEDS): every hold below is multiplied by it
+        acct = {"hold": 0.0, "run_wait": 0.0}        # the holds the video will contain (summed, so a rehearsal can predict the length) and the time spent waiting for runs
+        result.update(length=LENGTH, speed=RECIPE["speed"], hold_factor=HOLD)
         stills = []                       # (png, seconds to hold it) in order, the stills cut only
         live = {"on": STILLS, "end": None}   # the stills cut records the opening live (until the first scene's walk starts), then captures stills
         stills_dir = WORK / "stills"
@@ -208,7 +234,7 @@ def main():
             page.wait_for_timeout(250)   # let the overlay finish painting
             png = stills_dir / f"{len(stills) + 1:04d}.png"
             page.screenshot(path=str(png)); stills.append((png, float(secs)))
-        TOTAL = 1 + 2 * len(SCENES)   # captions only (slides are not counted): sign-in, then per scene the hop list and the reel
+        TOTAL = (1 if RECIPE["signin"] and not DETAIL else 0) + (2 if REEL else 1) * len(SCENES)   # captions only (slides are not counted): sign-in (not in the short cut), then per scene the hop list and the reel
         shots = os.environ.get("REHEARSE_SHOTS")
 
         def video_t():
@@ -254,7 +280,8 @@ def main():
                 else: result.setdefault("basis_chips", []).append(dict(kind=basis["kind"], source=basis.get("source"), title=title[:60]))
             page.evaluate("o => window.__cm.cap(o)", dict(n=n if n is not None else count["n"], total=total if total is not None else TOTAL, title=title, text=text, target=target, lines=lines, prefer=prefer, spot=bool(SPOTLIGHT and target), basis=basis))
             snap(f"step-{count['n']:02d}")
-            hold_s = secs if secs is not None else hold_bubble(page, text, lines)
+            hold_s = (secs if secs is not None else hold_bubble(page, text, lines)) * HOLD
+            acct["hold"] += hold_s
             if STILLS and not live["on"]: still(hold_s)   # captured, not waited out
             else: page.wait_for_timeout(int(hold_s * 1000 * (0.04 if REHEARSE else 1)))
             page.evaluate("() => window.__cm.clear()")
@@ -263,9 +290,12 @@ def main():
             payload = slide_payload(cfg, ASSETS, images)
             if clip["first"] is None: clip["first"] = time.monotonic() - clock0
             page.evaluate("o => window.__cm.slide(o)", payload)
+            if page.evaluate("() => window.__fixSlideContrast()"): log(f"{name}: an unreadable title or verdict was given the page's text colour (shared overlay bug, see take.py)")
             snap(name)
-            slide_s = _hold_slide(page, payload)   # the shared formula (no slide is held longer than 10 s)
+            slide_s = _hold_slide(page, payload)   # the shared formula (no slide is held longer than 10 s at Normal)
             if payload.get("style") == "compare": slide_s = max(slide_s, 8.0)   # the shared formula counts only the lead and verdict; the two sides need reading time too (still under the 10 s cap)
+            slide_s = slide_s * HOLD   # at this length's speed
+            acct["hold"] += slide_s
             if STILLS and not live["on"]:
                 still(slide_s)
             else:
@@ -340,6 +370,7 @@ def main():
             # The prompt picker is a <select> (wtt-select, options wtt-opt-<uc>) since the dropdown
             # replaced the chip wall (2026-11-23): select by value, it fires onSay and resets itself.
             obs_last["rec"] = None; obs_last["hops"] = None
+            t_run = time.monotonic()
             page.select_option('[data-testid="wtt-select"]', uc)
             # The evidence column (and its count line) lives on the Agent detail tab; the chat tab is the
             # default view, so bring the evidence into view before waiting for the run to start.
@@ -354,6 +385,7 @@ def main():
                 page.wait_for_timeout(400)
             else:
                 raise RuntimeError(f"{uc}: the run never started")
+            acct["run_wait"] += time.monotonic() - t_run   # the lab's own answering time (a rehearsal's is meaningless and is not used)
             page.wait_for_timeout(2000 if not REHEARSE else 300)
             ev = page.inner_text('[data-testid="evidence-count"]').strip()
             # A Real run that shows "+N not in this run" lost a hop to a transient failure (the SE gateway, or the registry, did not answer in time under
@@ -381,6 +413,9 @@ def main():
                 hop_lines = hops if hops else []
                 if len(hops) > 4: hop_lines.append(f"... {len(hops)} hops in all")
                 bubble(key, target='[data-testid="hops"]', lines=hop_lines or None, prefer="left")
+            if not REEL:   # the short cut: the hop list caption is the scene; no reel page, so nothing to go back from
+                set_rail(uc, 1, 1)
+                return
             # The Movie reel page (owner, 2026-11-25: the reel is easier to follow than the sequence diagram, so the video
             # uses it). The page opens on the sequence tab; switch to the reel before anything is shown.
             page.click('[data-testid="full-sequence"]')
@@ -412,7 +447,7 @@ def main():
             page.fill('[data-testid="signin-password"]', pw)
             page.click('[data-testid="signin-submit"]')
             page.wait_for_selector("text=Signed in", timeout=30000)
-        if not DETAIL: bubble("signin", target='[data-testid="mode-select"]', prefer="below")
+        if not DETAIL and RECIPE["signin"]: bubble("signin", target='[data-testid="mode-select"]', prefer="below")
         for uc in SCENES:
             scene_labels[uc] = chapters.scene_label((SLIDES.get(uc.lower()) or {}).get("title") or uc) or uc
             rail_labels[uc] = chapters.rail_label(uc, (SLIDES.get(uc.lower()) or {}).get("title") or uc) or uc
@@ -420,7 +455,7 @@ def main():
         for uc in SCENES:
             slide = SLIDES.get(uc.lower())
             marks.append((video_t(), scene_labels[uc]))
-            set_rail(uc, 0, 2 if not DETAIL else 1)   # under the intro slide (the slide covers it), and the first thing seen when the slide goes
+            set_rail(uc, 0, 2 if (REEL and not DETAIL) else 1)   # under the intro slide (the slide covers it), and the first thing seen when the slide goes
             if slide:
                 show_slide(slide, name=f"slide-{uc.lower()}")   # the intro: title, products used, the value (owner: a clear slide between use cases)
             run_scene(uc, uc.lower())
@@ -488,6 +523,18 @@ def main():
             ch = chapters.chapters_text(marks, total)
             (WORK / "chapters.txt").write_text(ch)
             log("chapters:", f"{len(ch.splitlines())} written to chapters.txt" if ch else "fewer than 3 usable chapters: no chapters.txt content")
+            # The length check (idea 7): the scripted length (the video minus the time spent waiting for the lab to answer) within 10% of this length's target.
+            # Only the overview cut has these targets; a hand-picked SCENES_ONLY list or a detail cut is reported, not gated.
+            result["run_wait_s"] = round(acct["run_wait"], 1)
+            if total is not None:
+                result["duration_s"] = round(total, 1); result["net_s"] = round(lengths.net_seconds(total, acct["run_wait"]), 1)
+                gated = CUT == "overview" and not os.environ.get("SCENES_ONLY")
+                ok_len, msg, tgt = lengths.check_duration(LENGTH, total, acct["run_wait"], HEADLESS_REAL) if gated else (True, f"{LENGTH}: {total:.0f}s, not gated (a hand-picked scene list or a {CUT} cut)", None)
+                result["target_s"] = tgt; result["length_check"] = msg; log("length:", msg)
+                if not ok_len: result["ok"] = False
+        elif REHEARSE:
+            result["predicted_s"] = round(lengths.predict_seconds(acct["hold"], len(SCENES), REEL), 1); result["holds_s"] = round(acct["hold"], 1)
+            result["target_s"] = lengths.target_for(LENGTH, HEADLESS_REAL); log("predicted length (s):", result["predicted_s"], "target:", result["target_s"])
         (WORK / "result.json").write_text(json.dumps(result, indent=1))
         log("result:", json.dumps(result))
 
