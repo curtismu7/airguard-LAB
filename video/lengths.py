@@ -16,13 +16,24 @@ NO_REEL_SAVING_S = 2.0   # per scene when the reel step is skipped (its page swi
 
 RECIPES = {
     # The story in three scenes: a permit (MA1, one front door), a refusal with its reason (MA3, a budget cap), a human approving big money (MA6, CIBA + PingID).
-    "short":  dict(label="1:30", target_s=dict(sample=90, real=90), scenes=["MA1", "MA3", "MA6"], speed="faster", opening="opening-short", signin=False, reel=False),
+    # Real (2026-11-30 rehearsal of all scenes against the live tenant): every scene answers allowed, with the same chain: no refusal (MA3, MA7), no hold (MA6), no LLM hop (MA2), no decision at all (MA4). Only a scene
+    # whose caption the run backs can be recorded (claims.py), so the Real short cut is MA1 (a permit) and MA10 (the credential swap). Two scenes at the fastest shared speed script about 80 s (measured 80.4 s net on 2026-11-30), so the Real target is 80 s: the 90 s target was for three scenes.
+    "short":  dict(label="1:30", target_s=dict(sample=90, real=80), scenes=["MA1", "MA3", "MA6"], scenes_real=["MA1", "MA10"], speed="faster", speed_real="faster", opening="opening-short", signin=False, reel=False),
     # The pillars in six: front door, LLM routing and virtual keys, the budget refusal, the human approval, the attack blocked, keys that never touch the agents.
     "medium": dict(label="5:00", target_s=dict(sample=300, real=300), scenes=["MA1", "MA2", "MA3", "MA6", "MA7", "MA10"], speed="normal", opening=None, signin=True, reel=True),
     # What exists: all eleven scenes. 11:30 is the Real overview; a mock sample has no gateway latency, so its length is reported but not gated.
     "full":   dict(label="11:30", target_s=dict(sample=None, real=690), scenes=["MA1", "MA2", "MA3", "MA4", "MA5", "MA6", "MA7", "MA8", "MA9", "MA10", "MA11"], speed="normal", opening=None, signin=True, reel=True),
 }
 LENGTHS = tuple(RECIPES)
+
+def scenes_for(name, real):
+    """The scene list of this length in this mode. A recipe may carry its own `scenes_real` (the scenes whose CAPTIONS the live tenant's answers actually back up: see claims.py); Mock always walks `scenes`."""
+    r = recipe(name)
+    return list((r.get("scenes_real") if real and r.get("scenes_real") else r["scenes"]))
+
+def speed_for(name, real):
+    r = recipe(name)
+    return (r.get("speed_real") if real and r.get("speed_real") else r["speed"])
 
 def recipe(name):
     if name not in RECIPES: raise ValueError(f"LENGTH must be one of {', '.join(LENGTHS)}, not {name!r}")

@@ -33,14 +33,19 @@ def compact_hop(h):
 
 def _ran(h): return h.get("source") != "not-run" and h.get("verdict") != "skip"
 
-def proof_hops(by_scene):
+def proof_hops(by_scene, real=False):
+    """real=True (a Real take): a hop that ran carries NO origin: this lab reads no product logs, so "simulated" would be false and "logged" is unknown (proof.js then leaves both counts out
+    instead of showing 0)."""
     out = []
     for scene, hops in (by_scene or {}).items():
         for h in hops or []:
             ran = _ran(h)
             decision = None
             if ran and h.get("kind") in DECISION_KINDS: decision = "allowed" if h.get("verdict") == "ok" else "refused" if h.get("verdict") == "deny" else None
-            out.append({"id": f'{scene}:{h.get("kind")}:{h.get("n")}', "ran": ran, "decision": decision, "origin": ("simulated" if h.get("source") == "mock" else None) if ran else "not-logged"})
+            hop = {"id": f'{scene}:{h.get("kind")}:{h.get("n")}', "ran": ran, "decision": decision}
+            if not ran: hop["origin"] = "not-logged"
+            elif not real: hop["origin"] = "simulated" if h.get("source") == "mock" else None
+            out.append(hop)
     return out
 
 def find_hop(by_scene, hop_id):
@@ -60,6 +65,14 @@ def compare_sides(by_scene, left_id, right_id):
         return {k: v for k, v in s.items() if v is not None}
     return side(left_id), side(right_id)
 
-def basis_for_hop(h):
-    ref = (h or {}).get("ref")
+def hop_id(scene, h):
+    return f'{scene}:{(h or {}).get("kind")}:{(h or {}).get("n")}'
+
+def basis_for_hop(h, scene=None, real=False):
+    """The chip a hop's caption wears. Real take: `proven` when the hop is a hop of THIS run (source real) and the scene is known: the caption's text is that hop's own record, and the id is the
+    one proof_hops gives it (proof.js basisCheck refuses a proven chip whose hop is not in the run). Otherwise spec (its first versioned citation) else, in Mock only, simulated."""
+    h = h or {}; ref = h.get("ref")
+    if real:
+        if scene and h.get("source") == "real" and h.get("n") is not None: return {"kind": "proven", "source": hop_id(scene, h)}
+        return {"kind": "spec", "source": ref} if ref else None
     return {"kind": "spec", "source": ref} if ref else {"kind": "simulated", "source": "the lab's mock engine"}

@@ -1,0 +1,113 @@
+"""A Real take must not record Mock wording, must label itself by the mode it records in, and must not record a caption whose claim the live run did not show.
+Run: python3 -m unittest test_real_take  (from video/). The wording test runs the lab's own captions parser (node) over the real captions.md."""
+import json, os, subprocess, sys, unittest
+sys.path.insert(0, os.path.dirname(__file__))
+import captions, claims, lengths, proof_inputs
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+def parsed_captions():
+    code = "import('./server/src/story-captions.js').then(m => process.stdout.write(JSON.stringify(m.captionsResponse().body)))"
+    out = subprocess.run(["node", "-e", code], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    if out.returncode != 0: raise unittest.SkipTest("node is not available here: " + out.stderr[:100])
+    return captions.from_captions(json.loads(out.stdout))
+
+def hop(n, kind, verdict="ok", source="real", **kw): return {"n": n, "kind": kind, "verdict": verdict, "source": source, **kw}
+
+class RealWording(unittest.TestCase):
+    def test_variants_replace_their_plain_keys_and_the_input_is_unchanged(self):
+        op = {"title": "open", "verdict": "sample"}; cl = {"title": "close", "verdict": "simulated rehearsal"}
+        steps = {"hops": {"title": "h", "text": "the mock engine"}, "hops-real": {"title": "h", "text": "the live tenant"}}
+        slides = {"opening-short": {"title": "s", "verdict": "sample"}, "opening-short-real": {"title": "s", "verdict": "real run"},
+                  "closing-real": {"title": "c", "verdict": "real run"}, "compare": {"title": "x", "verdict": "Mock runs"}, "compare-real": {"title": "x", "verdict": "Real runs"}}
+        o, c, st, sl = captions.real_wording(op, cl, steps, slides)
+        self.assertEqual(st["hops"]["text"], "the live tenant"); self.assertEqual(sl["opening-short"]["verdict"], "real run"); self.assertEqual(c["verdict"], "real run"); self.assertEqual(sl["compare"]["verdict"], "Real runs")
+        self.assertEqual(steps["hops"]["text"], "the mock engine"); self.assertEqual(slides["compare"]["verdict"], "Mock runs")   # the Mock path never sees a -real variant
+
+    def test_mock_words_are_found_and_clean_text_is_not(self):
+        left = captions.real_wording_left({"a": {"title": "t", "verdict": "This cut is the simulated rehearsal"}, "b": {"title": "t", "text": "A real PingOne sign-in"}})
+        self.assertEqual(list(left), ["a"])
+
+    def test_the_real_captions_md_has_no_mock_wording_left_in_anything_a_real_take_shows(self):
+        opening, closing, steps, slides = captions.real_wording(*parsed_captions())
+        used = {"opening": opening, "closing": closing, "compare": slides["compare"], "observability": slides["observability"], "step signin": steps["signin"], "step hops": steps["hops"]}
+        for uc in lengths.RECIPES["full"]["scenes"]: used[f"slide {uc.lower()}"] = slides[uc.lower()]; used[f"step {uc.lower()}"] = steps[uc.lower()]
+        used["opening-short"] = slides["opening-short"]
+        self.assertEqual(captions.real_wording_left(used), {})
+
+    def test_the_mock_wording_is_untouched_by_the_real_variants(self):
+        opening, closing, steps, slides = parsed_captions()
+        self.assertIn("simulated", slides["opening-short"]["verdict"]); self.assertIn("simulated", closing["verdict"])
+
+class ProofMode(unittest.TestCase):
+    H = {"MA1": [hop(1, "sign-in", source="real"), hop(5, "gateway-check", source="real"), hop(9, "agent-reply", verdict="skip", source="not-run")]}
+    def test_real_hops_carry_no_origin_so_no_simulated_or_logged_count_is_claimed(self):
+        hops = proof_inputs.proof_hops(self.H, real=True)
+        self.assertTrue(all("origin" not in h for h in hops if h["ran"]))
+        self.assertEqual([h["origin"] for h in hops if not h["ran"]], ["not-logged"])
+
+    def test_mock_hops_are_still_simulated(self):
+        hops = proof_inputs.proof_hops({"MA1": [hop(1, "sign-in", source="mock")]}, real=False)
+        self.assertEqual(hops[0]["origin"], "simulated")
+
+    def test_real_chip_is_proven_for_a_hop_of_this_run_and_mock_chip_is_never_proven(self):
+        h = hop(5, "gateway-check", source="real")
+        self.assertEqual(proof_inputs.basis_for_hop(h, "MA1", True), {"kind": "proven", "source": "MA1:gateway-check:5"})
+        self.assertEqual(proof_inputs.basis_for_hop(hop(5, "gateway-check", source="mock"), "MA1", False)["kind"], "simulated")
+        self.assertEqual(proof_inputs.basis_for_hop(hop(5, "x", source="mock", ref="RFC 8693 §4.1"), "MA1", False), {"kind": "spec", "source": "RFC 8693 §4.1"})
+        self.assertIsNone(proof_inputs.basis_for_hop(hop(5, "x", source="mock"), "MA1", True))   # a Real take never gets a "simulated" chip
+
+    def test_the_proven_chip_source_is_an_id_proof_hops_gives_the_hop(self):
+        ids = {h["id"] for h in proof_inputs.proof_hops(self.H, real=True)}
+        self.assertIn(proof_inputs.basis_for_hop(self.H["MA1"][1], "MA1", True)["source"], ids)
+
+class SceneClaims(unittest.TestCase):
+    PERMIT = [hop(1, "authorize-decision"), hop(2, "gateway-check")]
+    DENY = [hop(1, "authorize-decision"), hop(2, "gateway-check", verdict="deny", decision_reason="rate_limited")]
+    def test_a_permit_scene_is_met_unless_something_was_refused(self):
+        self.assertTrue(claims.check("MA1", self.PERMIT)[0]); self.assertFalse(claims.check("MA1", self.DENY)[0])
+    def test_the_refusal_scene_needs_a_refusal_with_a_reason(self):
+        self.assertTrue(claims.check("MA3", self.DENY)[0])
+        met, expected, saw = claims.check("MA3", self.PERMIT)
+        self.assertFalse(met); self.assertIn("refusal", expected); self.assertIn("allowed", saw)
+        self.assertFalse(claims.check("MA3", [hop(2, "gateway-check", verdict="deny")])[0])   # a refusal with no named reason is not the claim
+    def test_the_approval_scene_needs_a_hold_hop(self):
+        self.assertFalse(claims.check("MA6", self.PERMIT)[0])
+        self.assertTrue(claims.check("MA6", self.PERMIT + [hop(3, "ciba-poll")])[0])
+        self.assertTrue(claims.check("MA6", [hop(2, "gateway-check", verdict="obligation")])[0])
+    def test_not_run_hops_are_ignored_and_no_run_record_means_unmet(self):
+        self.assertFalse(claims.check("MA3", [hop(2, "gateway-check", verdict="deny", decision_reason="x", source="not-run")])[0])
+        self.assertFalse(claims.check("MA3", [])[0])
+    def test_every_scene_of_the_catalog_has_a_declared_claim(self):
+        for uc in lengths.RECIPES["full"]["scenes"]: self.assertIn(uc, claims.CLAIMS)
+
+class SceneHops(unittest.TestCase):
+    CHAIN = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(9, "agent-reply")]
+    def test_a_caption_that_rests_on_a_distinctive_hop_needs_that_hop(self):
+        met, expected, saw = claims.check("MA2", self.CHAIN)
+        self.assertFalse(met); self.assertIn("llm-plan", saw)   # the live chain has no LLM hop: the virtual-key caption is not backed
+        self.assertTrue(claims.check("MA2", self.CHAIN + [hop(3, "llm-plan")])[0])
+        self.assertFalse(claims.check("MA10", self.CHAIN)[0]); self.assertTrue(claims.check("MA10", self.CHAIN + [hop(4, "credential-swap")])[0])
+    def test_claims_no_hop_can_show_are_listed_not_checked(self):
+        self.assertIn("MA8", claims.UNCHECKED); self.assertIn("MA11", claims.UNCHECKED)
+        self.assertTrue(claims.check("MA8", self.CHAIN)[0])
+
+class RealRecipe(unittest.TestCase):
+    def test_mock_walks_the_mock_scenes_and_real_may_walk_its_own(self):
+        self.assertEqual(lengths.scenes_for("short", False), lengths.RECIPES["short"]["scenes"])
+        self.assertEqual(lengths.scenes_for("short", True), lengths.RECIPES["short"].get("scenes_real") or lengths.RECIPES["short"]["scenes"])
+    def test_the_real_short_cut_walks_only_scenes_whose_captions_a_real_run_can_back(self):
+        self.assertEqual(lengths.scenes_for("short", True), ["MA1", "MA10"])
+        for uc in lengths.scenes_for("short", True):
+            self.assertNotIn(uc, claims.UNCHECKED); self.assertIn(claims.CLAIMS[uc], ("permit",))   # a permit scene, not a refusal or a hold the tenant does not produce
+        self.assertEqual(lengths.speed_for("short", False), "faster"); self.assertEqual(lengths.speed_for("short", True), lengths.RECIPES["short"].get("speed_real") or "faster")
+    def test_every_real_scene_is_in_the_catalog_and_has_a_claim(self):
+        for name in lengths.RECIPES:
+            for uc in lengths.scenes_for(name, True): self.assertIn(uc, claims.CLAIMS)
+    def test_the_real_sign_in_wait_is_not_counted_against_the_target(self):
+        ok, msg, t = lengths.check_duration("short", 80 + 25, 25, True)
+        self.assertTrue(ok, msg); self.assertEqual(t, 80)   # two scenes at the fastest shared speed: 80 s (the Mock short stays 90 s for three scenes)
+        self.assertEqual(lengths.target_for("short", False), 90)
+
+if __name__ == "__main__":
+    unittest.main()

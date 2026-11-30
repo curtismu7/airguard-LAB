@@ -30,7 +30,8 @@ export const STEPS = [
 export const STORY_ONLY = SCENES.map((uc) => `${uc.toLowerCase()}_evidence`);
 // Wording only the video uses: the per-scene intro slides (title, products used, value), shown by take.py before each scene. The demo's story does not show them.
 // 'opening-short' is the short cut's own opening slide (video/lengths.py, LENGTH=short); 'observability' and 'compare' are the closing slides only the recorded video draws. Wording only the video uses.
-export const VIDEO_ONLY = [...SCENES.map((uc) => uc.toLowerCase()), 'observability', 'compare', 'opening-short'];
+// The '-real' variants are the wording a Real take uses in place of its Mock wording (video/captions.py real_wording): a Real recording never carries "simulated" wording.
+export const VIDEO_ONLY = [...SCENES.map((uc) => uc.toLowerCase()), 'observability', 'compare', 'opening-short', 'opening-real', 'opening-short-real', 'compare-real', 'observability-real', 'closing-real', 'signin-real', 'hops-real'];
 
 // What the parity test hands to captions.js parity(): the caption keys this script needs.
 export function scriptKeys() {
