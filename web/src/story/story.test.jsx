@@ -5,10 +5,83 @@ import StoryToggle, { readView, storyKey } from "./StoryToggle";
 import StoryBar from "./StoryBar";
 import { createOverlay } from "./overlay";
 
-beforeEach(() => { localStorage.clear(); document.body.innerHTML = ""; document.querySelectorAll(".story-hl,.story-bub,.story-slide").forEach((e) => e.remove()); });
+beforeEach(() => { localStorage.clear(); document.body.innerHTML = ""; document.querySelectorAll(".story-hl,.story-bub,.story-slide,.story-rail").forEach((e) => e.remove()); });
 const made = [];
 const mk = (opts) => { const o = createOverlay(opts); made.push(o); return o; };   // every overlay is destroyed after its test: a live one keeps listening for resize
 afterEach(() => { made.splice(0).forEach((o) => o.destroy()); document.getElementById("story-style")?.remove(); });
+
+describe("createOverlay: run receipt slide", () => {
+  const base = { title: "What this run left behind", lead: "From the logs.", verdict: "Excerpt.", style: "receipt" };
+  test("both columns become time-ordered rows with an origin tag and a total that counts the tags", () => {
+    const o = mk();
+    o.slide({ ...base,
+      colA: { heading: "Allowed", lines: ["14:02:07.100  gateway  [logged]  permit book_flight", "14:03:15  approval  [reply]  approved"] },
+      colB: { heading: "Refused", lines: ["14:02:11.500  gateway  [logged]  refused: budget cap", "14:02:40  partner  [simulated]  hop run by the mock"] } });
+    const rows = [...document.querySelectorAll(".receipt tbody tr")];
+    expect(rows.map((r) => r.querySelector("td.t").textContent)).toEqual(["14:02:07.100", "14:02:11.500", "14:02:40", "14:03:15"]);
+    expect(rows.map((r) => r.querySelector(".tag").textContent)).toEqual(["Logged", "Logged", "Simulated", "Reply"]);
+    expect(document.querySelector(".receipt tfoot").textContent).toBe("2 logged · 1 simulated · 1 reply · 0 not logged");
+    expect(document.querySelector(".receipt caption").textContent).toBe("Run receipt");
+    expect(document.querySelector(".cols")).toBeNull();
+  });
+  test("a line that does not parse stays as a plain row with no tag, and is never dropped", () => {
+    const o = mk();
+    o.slide({ ...base, colA: { heading: "A", lines: ["No allowed row was recorded for this run."] }, colB: { heading: "B", lines: ["14:00:00  gateway  [logged]  x"] } });
+    const rows = [...document.querySelectorAll(".receipt tbody tr")];
+    expect(rows).toHaveLength(2);
+    expect(rows.some((r) => r.textContent.includes("No allowed row") && !r.querySelector(".tag"))).toBe(true);
+  });
+  test("text goes in as text: markup in a log line is not parsed", () => {
+    const o = mk();
+    o.slide({ ...base, colA: { heading: "A", lines: ["14:00:00  gateway  [logged]  <img src=x onerror=alert(1)>"] }, colB: { heading: "B", lines: ["14:00:01  gateway  [logged]  ok"] } });
+    expect(document.querySelector(".receipt img")).toBeNull();
+    expect(document.querySelector(".receipt").textContent).toContain("<img src=x");
+  });
+  test("a slide with no style is still the two columns", () => {
+    const o = mk();
+    o.slide({ title: "t", lead: "l", verdict: "v", colA: { heading: "A", lines: ["a"] }, colB: { heading: "B", lines: ["b"] } });
+    expect(document.querySelectorAll(".cols .col")).toHaveLength(2); expect(document.querySelector(".receipt")).toBeNull();
+  });
+});
+
+describe("createOverlay: chapter rail", () => {
+  const scenes = [{ key: "ma1", label: "Front door", weight: 2 }, { key: "ma2", label: "Booking" }, { key: "ma3", label: "Tool list", weight: 3 }];
+  test("done scenes are full, the current one fills by step, later ones are empty, and the current scene is named with the elapsed time", () => {
+    const o = mk(); o.rail({ scenes, index: 1, step: 1, steps: 4, elapsed: "04:12" });
+    const fills = [...document.querySelectorAll(".story-rail .seg i")].map((i) => i.style.transform);
+    expect(fills).toEqual(["scaleX(1)", "scaleX(0.25)", "scaleX(0)"]);
+    expect(document.querySelector(".story-rail .now").textContent).toBe("Scene 2 of 3 · Booking04:12");
+    expect(document.querySelectorAll(".story-rail .seg")[1].getAttribute("aria-current")).toBe("step");
+    expect(document.querySelectorAll(".story-rail .seg")[0].style.flex).toBe("2 1 0px");
+  });
+  test("it survives a caption, a slide and a clear, and is removed by rail() with no scenes", () => {
+    const o = mk(); o.rail({ scenes, index: 0, step: 0, steps: 1 });
+    o.cap({ n: 1, total: 1, title: "t", text: "x" }); o.clear();
+    o.slide({ title: "t", lead: "l", verdict: "v", colA: { heading: "A", lines: ["a"] }, colB: { heading: "B", lines: ["b"] } }); o.clear();
+    expect(document.querySelector(".story-rail")).not.toBeNull();
+    o.rail(null); expect(document.querySelector(".story-rail")).toBeNull();
+  });
+  test("redrawing replaces the rail rather than stacking; an out-of-range index and a zero step total are clamped; destroy removes it", () => {
+    const o = mk(); o.rail({ scenes, index: 0, step: 0, steps: 0 }); o.rail({ scenes, index: 99, step: 9, steps: 3 });
+    expect(document.querySelectorAll(".story-rail")).toHaveLength(1);
+    expect(document.querySelector(".story-rail .now").textContent).toContain("Scene 3 of 3");
+    expect(document.querySelectorAll(".story-rail .seg i")[2].style.transform).toBe("scaleX(1)");
+    o.destroy(); expect(document.querySelector(".story-rail")).toBeNull();
+  });
+  test("the red box and the bubble stop at the rail's top edge, never under it", () => {
+    document.body.innerHTML = '<div id="t"></div>';
+    const t = document.getElementById("t"); t.getBoundingClientRect = () => ({ left: 100, top: 100, width: 300, height: 700, right: 400, bottom: 800 });
+    const o = mk(); o.rail({ scenes, index: 0, step: 0, steps: 1 });
+    document.querySelector(".story-rail").getBoundingClientRect = () => ({ height: 70 });
+    o.cap({ n: 1, total: 1, title: "t", text: "x", target: "#t" });
+    // jsdom's window is 768 high: the box ends at 768 - 70 (+5 ring) = 703, not 773
+    expect(parseFloat(document.querySelector(".story-hl").style.top) + parseFloat(document.querySelector(".story-hl").style.height)).toBe(703);
+  });
+  test("a label is text, not markup", () => {
+    const o = mk(); o.rail({ scenes: [{ key: "x", label: "<b>x</b>" }], index: 0, step: 0, steps: 1 });
+    expect(document.querySelector(".story-rail b")).toBeNull();
+  });
+});
 
 describe("createOverlay", () => {
   test("a bubble shows the number, 'n of N', the title and text, and a highlight on its target", () => {
@@ -21,6 +94,25 @@ describe("createOverlay", () => {
     expect(document.querySelectorAll(".story-bub li")).toHaveLength(1);
     expect(document.querySelector(".story-hl")).not.toBeNull();
     o.clear(); expect(document.querySelector(".story-bub")).toBeNull(); expect(document.querySelector(".story-hl")).toBeNull();
+  });
+
+  test("the red box follows a target that grows or moves with no scroll or resize (a modal that loads its device list)", () => {
+    vi.useFakeTimers();
+    try {
+      document.body.innerHTML = '<div id="card"></div>';
+      const card = document.getElementById("card");
+      let rect = { left: 100, top: 100, width: 200, height: 100, right: 300, bottom: 200 };
+      card.getBoundingClientRect = () => rect;
+      const o = mk();
+      o.cap({ n: 1, total: 1, title: "t", text: "x", target: "#card" });
+      vi.advanceTimersByTime(50);   // the first frame's own redraw is done; from here only the follower can notice a change
+      expect(document.querySelector(".story-hl").style.height).toBe("110px");
+      rect = { left: 100, top: 100, width: 200, height: 400, right: 300, bottom: 500 };
+      vi.advanceTimersByTime(300);
+      expect(document.querySelector(".story-hl").style.height).toBe("410px");
+      o.clear(); vi.advanceTimersByTime(300);
+      expect(document.querySelector(".story-hl")).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 
   test("text is set as text: markup in a title, an answer line or a slide is never parsed", () => {

@@ -6,7 +6,7 @@
 //   an optional leading <!-- comment -->; sections separated by a line holding only "---"; each section starts with a "# " heading:
 //   "# Opening Slide", "# Closing Slide", "# Slide: <key>" or "# Step: <key>".
 //   A step has "## Title" and "## Text". A slide has "## Title", "## Lead", "## Column A: <label>", "## Column B: <label>" (each a list of "- " lines),
-//   "## Verdict", optionally "## Header" (a line above the title naming the demo; REQUIRED on the Opening Slide, rule 29) and "## Image" (a file name; shown only when a local assets folder supplies it) and "## Layout" (wide).
+//   "## Verdict", optionally "## Header" (a line above the title naming the demo; REQUIRED on the Opening Slide, rule 29) and "## Image" (a file name; shown only when a local assets folder supplies it) and "## Layout" (wide) and "## Style" (receipt: the slide's lines are drawn as a timestamped run receipt).
 //   Live values go in {braces} (for example {status}); the page fills them from the DOM.
 
 export class CaptionsError extends Error {
@@ -31,6 +31,14 @@ const bullets = (raw) => {
   return lines;
 };
 
+const STYLES = ['receipt'];
+function styleOf(raw, which) {
+  const v = (raw || '').trim().toLowerCase();
+  if (!v) return null;
+  if (!STYLES.includes(v)) fail(`${which} has "## Style" ${JSON.stringify(v)}; the only style is: ${STYLES.join(', ')}`);
+  return v;
+}
+
 function slideFrom(fields, which) {
   for (const k of ['Title', 'Lead', 'Verdict']) if (!fields[k]) fail(`${which} is missing a "## ${k}" section`);
   const a = Object.keys(fields).find((k) => k.startsWith('Column A:'));
@@ -43,6 +51,7 @@ function slideFrom(fields, which) {
     colB: { heading: b.split(':').slice(1).join(':').trim(), lines: bullets(fields[b]) },
     image: (fields.Image || '').trim() || null,
     wide: (fields.Layout || '').trim().toLowerCase() === 'wide',
+    style: styleOf(fields.Style, which),
   };
 }
 

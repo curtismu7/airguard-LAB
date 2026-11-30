@@ -17,7 +17,7 @@ Two cuts (owner, 2026-11-25), both on the Movie reel page (it reads easier than 
 import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import captions, onscreen_mask
+import captions, chapters, onscreen_mask
 from story_bridge import overlay_script, slide_payload as _slide_payload, hold_bubble, hold_slide as _hold_slide
 
 OPENING_SLIDE = CLOSING_SLIDE = STEPS = SLIDES = None   # filled in main() from the lab's /api/captions (the one shared parser)
@@ -35,6 +35,7 @@ PROFILES = {"monitor": dict(viewport=(1920, 1080), dsf=1, scale=1.3, font="L"),
 _prof = PROFILES[PROFILE_NAME]
 VW, VH = (int(os.environ.get("VW", 0)) or _prof["viewport"][0]), (int(os.environ.get("VH", 0)) or _prof["viewport"][1])
 SCALE = float(os.environ.get("SCALE", _prof["scale"]))
+RAIL = os.environ.get("RAIL") == "1"   # the chapter rail (trial, owner 2026-11-29): one segment per scene along the bottom; off until the owner has seen a sample
 CUT = os.environ.get("CUT", "overview")
 if CUT not in ("overview", "detail", "stills"): raise SystemExit(f"take.py: CUT must be overview, detail or stills, not {CUT!r}")
 STILLS = CUT == "stills"
@@ -124,6 +125,7 @@ def main():
             record_video_size={"width": VW, "height": VH})
         if MASK_SCRIPT: ctx.add_init_script(MASK_SCRIPT)   # first, so nothing real is ever drawn
         ctx.add_init_script("window.__cmScale = " + json.dumps(SCALE) + ";")
+        ctx.add_init_script("window.__rail = " + json.dumps(RAIL) + ";")
         ctx.add_init_script("window.__pillText = " + json.dumps("SAMPLE: simulated stand-in, not a live run" if SAMPLE and not HEADLESS_REAL else None) + ";")
         ctx.add_init_script(overlay_script())
         # The Real-or-mock modal would cover the take: pre-dismiss it for both modes (the lab's storageKey is "ma-mode").
@@ -135,7 +137,8 @@ def main():
             const S = window.__cmScale || 1; const st = document.createElement('style'); st.id = 'cm-take-style';
             st.textContent = `.story-bub{width:${Math.round(360 * S)}px !important;font:${Math.round(15 * S)}px/1.35 system-ui,sans-serif !important;padding:${Math.round(11 * S)}px ${Math.round(15 * S)}px ${Math.round(11 * S)}px ${Math.round(52 * S)}px !important}
               .story-bub .n{width:${Math.round(28 * S)}px;height:${Math.round(28 * S)}px;font:700 ${Math.round(15 * S)}px/${Math.round(28 * S)}px system-ui !important}
-              .story-bub ul{margin:${Math.round(6 * S)}px 0 0 !important} .story-bub li{font-size:${Math.round(13 * S)}px !important}`;
+              .story-bub ul{margin:${Math.round(6 * S)}px 0 0 !important} .story-bub li{font-size:${Math.round(13 * S)}px !important}`
+              + (window.__rail ? `.cm-pill{bottom:${Math.round(92 * S)}px !important}` : '');   // the chapter rail sits along the bottom: the SAMPLE pill rides above it
             document.documentElement.appendChild(st);
           });
         """)
@@ -145,6 +148,7 @@ def main():
         else:
             page = ctx.pages[0] if ctx.pages else ctx.new_page(); clock0 = time.monotonic()
         clip = {"first": None, "last": None}   # seconds from clock0: when the first slide is drawn and when the closing slide has been held
+        marks = []   # (seconds from the start of the delivered video, label): where each scene begins, for the rail's clock and the chapters file
         page.goto(APP + "/")
         page.wait_for_selector('[data-testid="mode-select"]')
         if page.locator('[data-testid="theme-select"]').count():
@@ -190,6 +194,18 @@ def main():
             page.screenshot(path=str(png)); stills.append((png, float(secs)))
         TOTAL = 1 + 2 * len(SCENES)   # captions only (slides are not counted): sign-in, then per scene the hop list and the reel
         shots = os.environ.get("REHEARSE_SHOTS")
+
+        def video_t():
+            """Seconds into the DELIVERED video right now: the live clip's own time, or, once the stills cut is on stills, the live opening plus every still held so far."""
+            if clip["first"] is None: return 0.0
+            if STILLS and not live["on"]: return (live["end"] - clip["first"] - 0.05) + sum(sec for _, sec in stills)
+            return max(0.0, time.monotonic() - clock0 - (clip["first"] + 0.05))
+
+        scene_labels = {}
+        def set_rail(uc, step, steps):
+            """The chapter rail under the bubbles and every slide, at this scene and step (RAIL=1). The clock is the video's own."""
+            if not RAIL or uc not in scene_labels: return
+            page.evaluate("o => window.__cm.rail(o)", dict(scenes=[dict(key=u, label=scene_labels[u]) for u in SCENES], index=SCENES.index(uc), step=step, steps=steps, elapsed=chapters.clock(video_t())))
 
         def snap(name):
             if REHEARSE and shots:
@@ -239,6 +255,7 @@ def main():
                 if STILLS and live["on"]:   # the live opening ends here: from the first explained step on, the video is stills
                     live["end"] = time.monotonic() - clock0; live["on"] = False; log(f"live clip ends at {live['end']:.1f}s; stills from here")
                 page.evaluate("() => window.scrollTo(0, 0)")
+                set_rail(uc, i - 1, len(frames))
                 page.click(f'[data-testid="{fid}"]')
                 page.wait_for_selector('[data-testid="step-detail"]', timeout=10000)
                 page.wait_for_timeout(500 if not REHEARSE else 50)
@@ -282,6 +299,7 @@ def main():
                     page.wait_for_timeout(300 if not REHEARSE else 50)
                     caption(head, f"Highlighted: {hot['key']}" + (f" = {val}" if val else "") + ". This is the field that matters in this step.",
                             target='[data-cm-pick]', prefer="left", secs=4, n=i, total=len(frames))
+            set_rail(uc, len(frames), len(frames))
             page.evaluate("() => window.scrollTo(0, 0)")
 
         def run_scene(uc, key, wait_s=25):
@@ -339,9 +357,11 @@ def main():
                 # A step the chat had selected would leave its detail open under the reel and hide behind the caption: show the reel alone.
                 page.evaluate("() => { const b = document.querySelector('[aria-label=\"Close step detail\"]'); if (b) b.click(); }")
                 page.wait_for_timeout(300)
+                set_rail(uc, 1, 2)
                 caption(f"{uc} · movie reel",
                         "One frame per hop of this run, left to right: who it ran on, what it did, the one fact that matters and the verdict. Click a frame for its detail.",
                         target='[data-testid="page-reel"] .fullpage__main', prefer="below", secs=6)
+                set_rail(uc, 2, 2)
             page.click('[data-testid="back-to-chat"]')
             page.wait_for_selector('[data-testid="wtt-select"]', timeout=15000)
 
@@ -357,10 +377,17 @@ def main():
             page.wait_for_selector("text=Signed in", timeout=30000)
         if not DETAIL: bubble("signin", target='[data-testid="mode-select"]', prefer="below")
         for uc in SCENES:
+            scene_labels[uc] = chapters.scene_label((SLIDES.get(uc.lower()) or {}).get("title") or uc) or uc
+        marks.append((0.0, "Intro"))
+        for uc in SCENES:
             slide = SLIDES.get(uc.lower())
+            marks.append((video_t(), scene_labels[uc]))
+            set_rail(uc, 0, 2 if not DETAIL else 1)   # under the intro slide (the slide covers it), and the first thing seen when the slide goes
             if slide:
                 show_slide(slide, name=f"slide-{uc.lower()}")   # the intro: title, products used, the value (owner: a clear slide between use cases)
             run_scene(uc, uc.lower())
+        if RAIL: page.evaluate("() => window.__cm.rail(null)")   # the closing slide is clean, and so is the frame after it
+        marks.append((video_t(), "Close"))
         show_slide(CLOSING_SLIDE, name="closing")
         page.wait_for_timeout(200 if REHEARSE else 1500)
         if MASK_SCRIPT:   # a public video: no real value may have been on the page at ANY point of this take
@@ -393,6 +420,12 @@ def main():
                 subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *cut, "-i", str(out), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", str(OUT)], check=True)
                 out.unlink(missing_ok=True)
                 log("video:", OUT)
+        result["scenes"] = [dict(start=round(t, 1), label=label) for t, label in marks]
+        if (SAMPLE or HEADLESS_REAL) and not REHEARSE:
+            total = (result.get("live_s", 0) + result.get("stills_s", 0)) if STILLS else (clip["last"] + 0.8 - clip["first"] - 0.05 if clip["first"] is not None and clip["last"] is not None else None)
+            ch = chapters.chapters_text(marks, total)
+            (WORK / "chapters.txt").write_text(ch)
+            log("chapters:", f"{len(ch.splitlines())} written to chapters.txt" if ch else "fewer than 3 usable chapters: no chapters.txt content")
         (WORK / "result.json").write_text(json.dumps(result, indent=1))
         log("result:", json.dumps(result))
 

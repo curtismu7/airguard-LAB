@@ -3,7 +3,7 @@
 The recorded video and the live Story must look and time the same, so the video does NOT carry its own copy of the pop-up code or the hold formulas: it takes both from the
 vendored shared files. This module turns them into classic scripts the browser can run at page start (the vendored files are ES modules: only their `export` keywords are
 stripped, nothing else is changed), and gives take.py the three things it needs:
-  overlay_script(scale, pill_text)  the init script that defines window.__cm (cap, slide, clear, scrollSlide) and window.__storyHold (bubbleHold, slideHold)
+  overlay_script(scale, pill_text)  the init script that defines window.__cm (cap, slide, clear, rail, scrollSlide) and window.__storyHold (bubbleHold, slideHold)
   slide_payload(cfg, assets_dir)    a captions slide (the flat shape captions.py returns) in the shape the shared overlay draws
   hold_bubble / hold_slide          evaluate the shared hold formulas in the page (so Normal speed IS the live Story's Normal speed)
 Nothing here is a copy of shared logic: change the canonical files in AI-DEMO-Standalone/shared/story, re-vendor, and the video follows.
@@ -28,7 +28,7 @@ GUARD = "  if (window.__cm) return;"   # a second injection in one page does not
 GLUE_BODY = r"""
   const S = window.__cmScale || 1;
   const ov = createOverlay({ scale: S, follow: false });   // follow: false: a caption is drawn once and stays exactly there, as the video always did
-  window.__cm = { clear: ov.clear, cap: (o) => ov.cap(o), slide: (o) => ov.slide(o), scrollSlide: ov.scrollSlide };
+  window.__cm = { clear: ov.clear, cap: (o) => ov.cap(o), slide: (o) => ov.slide(o), rail: (o) => ov.rail(o), scrollSlide: ov.scrollSlide };
   window.__storyHold = { bubbleHold: bubbleHold, slideHold: slideHold };
   // Stacking as before: caption bubble < the SAMPLE pill < a slide (the shared overlay's slide is one above its bubble, so the slide is raised one more).
   const css = `.story-slide{z-index:${OVERLAY_Z + 7} !important}
@@ -56,7 +56,7 @@ def slide_payload(cfg, assets_dir):
     if cfg.get("image"):
         raw = (Path(assets_dir) / cfg["image"]).read_bytes()
         image = "data:image/jpeg;base64," + base64.b64encode(raw).decode()
-    return dict(image=image, header=cfg.get("header"), title=cfg["title"], lead=cfg["lead"], verdict=cfg["verdict"], wide=bool(cfg.get("wide")),
+    return dict(image=image, header=cfg.get("header"), title=cfg["title"], lead=cfg["lead"], verdict=cfg["verdict"], wide=bool(cfg.get("wide")), style=cfg.get("style"),
                 colA=dict(heading=cfg["col_a_heading"], lines=cfg["col_a_lines"]), colB=dict(heading=cfg["col_b_heading"], lines=cfg["col_b_lines"]))
 
 def hold_bubble(page, text, lines=None):

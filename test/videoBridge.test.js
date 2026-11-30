@@ -25,3 +25,9 @@ test('video: the guarded take keeps only runs the lab survived (video/test_guard
   if (run.error && (run.error).code === 'ENOENT') { t.skip('python3 is not available here'); return; }
   assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
 });
+
+test('video: chapter marks are read from the scenes, in YouTube shape (video/test_chapters.py)', t => {
+  const run = spawnSync('python3', ['video/test_chapters.py'], { cwd: root, encoding: 'utf8', timeout: 120_000 });
+  if (run.error && (run.error).code === 'ENOENT') { t.skip('python3 is not available here'); return; }
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+});
