@@ -31,3 +31,9 @@ test('video: chapter marks are read from the scenes, in YouTube shape (video/tes
   if (run.error && (run.error).code === 'ENOENT') { t.skip('python3 is not available here'); return; }
   assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
 });
+
+test('video: the receipt slide lines are built from the run records, never invented (video/test_receipt.py)', t => {
+  const run = spawnSync('python3', ['video/test_receipt.py'], { cwd: root, encoding: 'utf8', timeout: 120_000 });
+  if (run.error && (run.error).code === 'ENOENT') { t.skip('python3 is not available here'); return; }
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+});

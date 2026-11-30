@@ -17,7 +17,7 @@ Two cuts (owner, 2026-11-25), both on the Movie reel page (it reads easier than 
 import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import captions, chapters, onscreen_mask
+import captions, chapters, onscreen_mask, receipt
 from story_bridge import overlay_script, slide_payload as _slide_payload, hold_bubble, hold_slide as _hold_slide
 
 OPENING_SLIDE = CLOSING_SLIDE = STEPS = SLIDES = None   # filled in main() from the lab's /api/captions (the one shared parser)
@@ -150,6 +150,18 @@ def main():
             page = ctx.pages[0] if ctx.pages else ctx.new_page(); clock0 = time.monotonic()
         clip = {"first": None, "last": None}   # seconds from clock0: when the first slide is drawn and when the closing slide has been held
         marks = []   # (seconds from the start of the delivered video, label): where each scene begins, for the rail's clock and the chapters file
+        # Rule 27: the run answer the page already receives carries the lab's own record of the run (`run.runObservability`). Keep the latest one per scene,
+        # only the fields the receipt shows (the server has already masked them); nothing is requested again and nothing is made up.
+        obs_last = {"rec": None}
+        def _grab_obs(resp):
+            try:
+                if resp.request.method == "POST" and "/api/run/" in resp.url and resp.ok:
+                    ro = ((resp.json() or {}).get("run") or {}).get("runObservability")
+                    if isinstance(ro, dict) and isinstance(ro.get("rows"), list):
+                        obs_last["rec"] = {"source": ro.get("source"), "rows": [{k: r.get(k) for k in ("seq", "at", "atExact", "layer", "origin", "outcome", "message", "label")} for r in ro["rows"] if isinstance(r, dict)]}
+            except Exception as e:
+                log("run-observability capture:", type(e).__name__)
+        page.on("response", _grab_obs)
         page.goto(APP + "/")
         page.wait_for_selector('[data-testid="mode-select"]')
         if page.locator('[data-testid="theme-select"]').count():
@@ -306,6 +318,7 @@ def main():
         def run_scene(uc, key, wait_s=25):
             # The prompt picker is a <select> (wtt-select, options wtt-opt-<uc>) since the dropdown
             # replaced the chip wall (2026-11-23): select by value, it fires onSay and resets itself.
+            obs_last["rec"] = None
             page.select_option('[data-testid="wtt-select"]', uc)
             # The evidence column (and its count line) lives on the Agent detail tab; the chat tab is the
             # default view, so bring the evidence into view before waiting for the run to start.
@@ -335,6 +348,7 @@ def main():
             if tries: result.setdefault("retries", {})[uc] = tries
             log(f"{uc}: evidence={ev!r}")
             result[f"{uc}_evidence"] = ev
+            if obs_last["rec"]: result.setdefault("obs", {})[uc] = obs_last["rec"]   # the record of THIS run (a re-run replaces it)
             # The details the owner asked the video to show (2026-11-25): open every hop of this run so the
             # request/response JSON is on screen, then point the caption at the expanded hop list. The hop
             # labels come from the page, so the bubble names the tools this run actually used.
@@ -389,6 +403,17 @@ def main():
                 show_slide(slide, name=f"slide-{uc.lower()}")   # the intro: title, products used, the value (owner: a clear slide between use cases)
             run_scene(uc, uc.lower())
         if RAIL: page.evaluate("() => window.__cm.rail(null)")   # the closing slide is clean, and so is the frame after it
+        rs = SLIDES.get("observability")   # the run receipt (rule 27): what the recorded runs left behind, drawn from their own records
+        if rs and rs.get("style") == "receipt":
+            a, b, left = receipt.receipt_lines(result.get("obs"))
+            if left: log(f"receipt: {left} row(s) left out (a run with no timed row)")
+            if a or b:
+                if RAIL: page.evaluate("() => window.__cm.rail(null)")
+                marks.append((video_t(), "Receipt"))
+                show_slide({**rs, "col_a_lines": a, "col_b_lines": b}, name="receipt")
+                result["receipt_rows"] = len(a) + len(b)
+            else: log("receipt: no run record was captured, so no receipt slide")
+        if RAIL: page.evaluate("() => window.__cm.rail(null)")
         marks.append((video_t(), "Close"))
         show_slide(CLOSING_SLIDE, name="closing")
         page.wait_for_timeout(200 if REHEARSE else 1500)

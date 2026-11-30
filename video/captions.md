@@ -545,6 +545,31 @@ Proof, by marker, in their own stack
 
 
 
+# Slide: observability
+
+## Style
+receipt
+
+## Header
+Before we close
+
+## Title
+What this run left behind
+
+## Lead
+The lab's own record of the runs you just watched: one row per decision, with the time the lab recorded it.
+
+## Column A: A permitted run
+- Filled in by the recording from the run's own record
+
+## Column B: A refused run
+- Filled in by the recording from the run's own record
+
+## Verdict
+Mock run: every row is a stand-in the demo's engine computed, tagged simulated. A layer the lab cannot see is shown as not logged. Ids and tokens are masked; times are when the lab recorded the run, UTC.
+
+---
+
 # Closing Slide
 
 ## Title
