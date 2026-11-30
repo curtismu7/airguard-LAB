@@ -35,7 +35,7 @@ PROFILES = {"monitor": dict(viewport=(1920, 1080), dsf=1, scale=1.3, font="L"),
 _prof = PROFILES[PROFILE_NAME]
 VW, VH = (int(os.environ.get("VW", 0)) or _prof["viewport"][0]), (int(os.environ.get("VH", 0)) or _prof["viewport"][1])
 SCALE = float(os.environ.get("SCALE", _prof["scale"]))
-RAIL = os.environ.get("RAIL") == "1"   # the chapter rail (trial, owner 2026-11-29): one segment per scene along the bottom; off until the owner has seen a sample
+RAIL = os.environ.get("RAIL") != "0"   # the chapter rail (owner 2026-11-29: on by default): one segment per scene along the bottom; RAIL=0 records without it
 CUT = os.environ.get("CUT", "overview")
 if CUT not in ("overview", "detail", "stills"): raise SystemExit(f"take.py: CUT must be overview, detail or stills, not {CUT!r}")
 STILLS = CUT == "stills"
