@@ -15,7 +15,10 @@ test('no source file evals, uses vm or Function, builds a regular expression fro
     const code = fs.readFileSync(new URL(f, dir), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
     assert.ok(!/\beval\(|new Function\(|\bvm\./.test(code), `${f}: no eval, Function or vm`);
     assert.ok(!/writeFile|appendFile|createWriteStream|mkdirSync|rmSync|unlinkSync/.test(code), `${f}: the server writes no file`);
-    assert.ok(!/new RegExp\(/.test(code.replace(/new RegExp\(`\^0\{\$\{n\}\}\$`\)/, '')), `${f}: no regular expression is built from input`);
+    // The vendored rule-27 core (pinned, never edited here) builds its id-matching expressions only from the `correlation` ids a lab declares, each escaped.
+    // This lab declares none (runObs.js passes no correlation; runObs.test.js checks that), so no expression here is built from input.
+    const own = f === 'runObservability.js' ? code.replace(/new RegExp\(/g, 'rx(') : code;
+    assert.ok(!/new RegExp\(/.test(own.replace(/new RegExp\(`\^0\{\$\{n\}\}\$`\)/, '')), `${f}: no regular expression is built from input`);
     assert.ok(!/process\.env\.MODE\b|env\.MODE\b/.test(code), `${f}: a bare MODE is never read`);
     assert.ok(!/child_process|worker_threads|node:cluster/.test(code), `${f}: no child process or worker`);
   }

@@ -71,7 +71,7 @@ if (a2aCfg.ok) {
 const brainCfg = brainConfig(process.env);
 allowBrainHost(guard, brainCfg);
 const brain = createBrain({ config: brainCfg });
-const app = createApp({ bind: host, workspaces: createWorkspaces({ defaultMode: defaultMode() }), live, real, brain, health: createHealth({ runtime: () => (liveOn ? 'live' : 'offline') }), liveSettings });
+const app = createApp({ bind: host, workspaces: createWorkspaces({ defaultMode: defaultMode() }), live, real, brain, health: createHealth({ runtime: () => (liveOn ? 'live' : 'offline') }), liveSettings, log: (line) => process.stdout.write(`${line}\n`) });
 const { url } = await startHttpServer({ port: resolvePort(), host, app });
 console.log(`[airguard-lab] lab at ${url} (opens in ${mode} mode; ${hosted ? 'hosted build, mock only' : 'loopback'}; ${fullOn ? `full Real is on: outbound only to ${real.origins().join(' and ')}` : liveOn ? `Real (identity provider only) is on: outbound only to ${live.origin()}` : 'no outbound network'}${brain.configured() ? `; brain: ${brain.label()}` : ''})`);
 console.log(`[airguard-lab] health: ${url}api/health`);

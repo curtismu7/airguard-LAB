@@ -35,6 +35,7 @@ import { shelfInfo } from './shelfLink.js';
 import { promptsFor, routeOf } from './routes.js';
 import { createBrain, REASONS } from './brain.js';
 import { captionsResponse } from './story-captions.js';
+import { observeRun } from './runObs.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIST = process.env.WEB_DIST || path.resolve(HERE, '../../web/dist');
@@ -62,7 +63,7 @@ const mockInReal = (run, reason) => ({
 });
 
 export function createApp({
-  health = createHealth(), configFile = CONFIG, env = process.env, bind = '127.0.0.1', workspaces = createWorkspaces({ defaultMode: defaultMode() }), webDist = WEB_DIST, live = createLive(), brain = createBrain(), real = createReal(), liveSettings = null,
+  health = createHealth(), configFile = CONFIG, env = process.env, bind = '127.0.0.1', workspaces = createWorkspaces({ defaultMode: defaultMode() }), webDist = WEB_DIST, live = createLive(), brain = createBrain(), real = createReal(), liveSettings = null, log = () => {},
 } = {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -121,6 +122,13 @@ export function createApp({
     return v;
   };
 
+  // Rule 27: every run answers with what each of the six layers decided for it (`runObservability`, built once from the run's own hops) and writes one
+  // stdout line per decision. `log` writes the lines (index.js passes stdout; tests pass a collector). A failure never stops the run: the field is { error, message }.
+  const observe = async (run) => {
+    run.runObservability = await observeRun(run, { log, onError: (e) => console.error(`[airguard-lab] run-observability failed: ${String(e?.code || e?.name || 'Error').slice(0, 40)}: ${String(e?.message).replace(/[\r\n]+/g, ' ').slice(0, 200)}`) });
+    return run;
+  };
+
   // A Real run (full or identity provider only) joins the workspace's history. The network calls are done outside the workspace lock; the cap is
   // checked again inside it.
   const recordLive = async (id, uc, vertical, run, res) => {
@@ -130,6 +138,7 @@ export function createApp({
       s.runs.push({ seq: s.seq, id: uc.id, vertical, persona: null, outcome: run.outcome, matchesExpected: null, traceId: run.traceId });
       return { seq: s.seq, run };
     });
+    await observe(out.run);
     res.set('traceparent', out.run.traceparent);
     // MA11's evidence leg on the Real path too: the gateway streamed this run's verdict, so the marker search can genuinely match.
     const sc = siemConfig(liveSettings || liveSettingsFor());
@@ -363,6 +372,7 @@ export function createApp({
               s.runs.push({ seq: s.seq, id: uc.id, vertical, persona: run.persona, outcome: run.outcome, matchesExpected: run.matchesExpected, traceId: run.traceId });
               return { seq: s.seq, run };
             });
+            await observe(out.run);
             res.set('traceparent', out.run.traceparent);
             // MA11's evidence leg: search the owner's SIEM for this run's marker (read-only, loopback only).
             const sc = siemConfig(liveSettings || liveSettingsFor());
@@ -405,6 +415,7 @@ export function createApp({
         s.runs.push({ seq: s.seq, id: uc.id, vertical, persona: run.persona, outcome: run.outcome, matchesExpected: run.matchesExpected, traceId: run.traceId });
         return { seq: s.seq, run };
       });
+      await observe(out.run);
       res.set('traceparent', out.run.traceparent);
       return res.json({ ok: true, workspace: id, seq: out.seq, run: out.run });
     } catch (e) { return next(e); }
