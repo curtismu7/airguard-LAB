@@ -14,10 +14,10 @@
 # MA_DEPLOY_MODE=local is this compose file; the dormant hosted build sets hosted in its own k8s manifest.
 # MA_BRAIN_URL (owner opt-in, off by default): the local llama.cpp model on the Mac, e.g. MA_BRAIN_URL=http://host.docker.internal:8090.
 # When set, the netguard allows that one host, and the lab calls it only after a visitor picks the llama.cpp brain (a test pins the empty default).
-name: meridian-air-lab
+name: airguard-lab
 
 services:
-  meridian-air-lab:
+  airguard-lab:
     build: .
     ports:
       - "127.0.0.1:${HOST_PORT:-7832}:7832"

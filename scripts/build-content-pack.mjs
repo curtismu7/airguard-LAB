@@ -27,15 +27,15 @@ export function buildPack() {
   const story = buildStory(DEFAULT_CAST, 'banking');
   const sid = (n) => `S${String(n).padStart(2, '0')}`;
   const tracks = Object.keys(TRACKS);
-  const why = story.talkTrack.find((t) => t.id === 'why-meridian-air').say;
+  const why = story.talkTrack.find((t) => t.id === 'why-airguard').say;
   return {
     schema: 'demo-content-pack/1',
-    id: 'meridian-air-lab',
-    title: 'Meridian Air LAB',
+    id: 'airguard-lab',
+    title: 'AirGuard Airlines LAB',
     version,
-    demo: { id: 'meridian-air-lab', name: 'Meridian Air LAB', catalog: 'D24', baseUrl: 'http://localhost:5600', doctor: '/api/health', tags: ['meridian-air', 'token-exchange', 'act-claim', 'authorize', 'gateway', 'step-up', 'hitl', 'ciba', 'attacks', 'simulated'] },
+    demo: { id: 'airguard-lab', name: 'AirGuard Airlines LAB', catalog: 'D24', baseUrl: 'http://localhost:5600', doctor: '/api/health', tags: ['airguard', 'token-exchange', 'act-claim', 'authorize', 'gateway', 'step-up', 'hitl', 'ciba', 'attacks', 'simulated'] },
     glossary: [
-      { id: 'meridian-air', term: 'Passenger-facing agent', definition: `An AI agent that acts for a passenger: it books a seat, rebooks a stranded traveller, issues a refund. ${NOTE}`, aliases: ['passenger agent'] },
+      { id: 'airguard', term: 'Passenger-facing agent', definition: `An AI agent that acts for a passenger: it books a seat, rebooks a stranded traveller, issues a refund. ${NOTE}`, aliases: ['passenger agent'] },
       { id: 'delegation', term: 'Delegation with an act claim', definition: `RFC 8693 token exchange mints a delegated token whose sub is the customer and whose act claim names the agent. Delegation, not impersonation. ${NOTE}`, aliases: ['act claim', 'on behalf of'] },
       { id: 'consent', term: 'Consent (may_act)', definition: `The customer lets a named agent act for them before the exchange. ${NOTE}`, aliases: ['may_act'] },
       { id: 'authorize-decision', term: 'Authorize decision', definition: `A policy decision on every call: PERMIT, DENY, or an obligation (step-up, human approval, CIBA). The lab's thresholds are lab-invented, fitted to the catalog's example amounts. ${NOTE}`, aliases: ['PDP'] },
@@ -50,11 +50,11 @@ export function buildPack() {
       { id: 'catalog', title: `AI-DEMO2 use-case catalog, commit ${String(MANIFEST.source.commit).slice(0, 9)} (read only)`, url: 'https://example.invalid/ai-demo2-use-case-catalog', kind: 'catalog', use: 'The 87 use cases, their tracks, stories, triggers, expected outcomes and evidence chains.', status: 'read', checked: '2026-10-31' },
     ],
     cards: [
-      ...tracks.map((t, i) => ({ id: `try-${t}`, label: `${t[0].toUpperCase()}${t.slice(1)} track (${TRACKS[t]} use cases)`, description: `${TRACK_BLURB[t]} ${NOTE}`, group: 'try-it', action: { type: 'route', href: `/#track-${t}` }, terms: ['meridian-air'], story: sid(i + 1) })),
+      ...tracks.map((t, i) => ({ id: `try-${t}`, label: `${t[0].toUpperCase()}${t.slice(1)} track (${TRACKS[t]} use cases)`, description: `${TRACK_BLURB[t]} ${NOTE}`, group: 'try-it', action: { type: 'route', href: `/#track-${t}` }, terms: ['airguard'], story: sid(i + 1) })),
       { id: 'try-delegation', label: 'Run delegated access (UC1)', description: 'Sign in as the mock customer, consent, exchange, gateway check, authorize, dispatch: seven hops, each with its raw request and response.', group: 'try-it', action: { type: 'route', href: '/#run-UC1' }, terms: ['delegation', 'consent', 'gateway-check'] },
       { id: 'try-step-up', label: 'Run the step-up use case (UC7)', description: 'A larger transfer returns a step-up obligation and the write is held. Thresholds are lab-invented.', group: 'try-it', action: { type: 'route', href: '/#run-UC7' }, terms: ['authorize-decision', 'step-up-hitl'] },
       { id: 'try-replay', label: 'Run the DPoP replay attack (UC12)', description: 'The first proof is accepted and the replay is refused with 401. Needs the live feature ff_dpop; runs in mock here.', group: 'try-it', action: { type: 'route', href: '/#run-UC12' }, terms: ['gateway-check'] },
-      { id: 'concept-why-meridian-air', label: 'Why it matters: a customer-facing agent that cannot overreach', description: why, group: 'concept', action: { type: 'route', href: '/#talk' }, terms: ['meridian-air', 'delegation', 'authorize-decision'] },
+      { id: 'concept-why-airguard', label: 'Why it matters: a customer-facing agent that cannot overreach', description: why, group: 'concept', action: { type: 'route', href: '/#talk' }, terms: ['airguard', 'delegation', 'authorize-decision'] },
       { id: 'concept-live-mode', label: 'Mock and live', description: 'Mock runs a whole use case offline. Live, which the owner switches on, reaches the identity provider only and lists what it did not run. UNVERIFIED on a real tenant.', group: 'concept', action: { type: 'route', href: '/#talk' }, terms: ['live-mode'] },
       { id: 'concept-mock-tokens', label: 'Mock tokens', description: 'Every token is a labelled MOCK, signed with a public mock key, shown raw with its decoded claims.', group: 'concept', action: { type: 'route', href: '/#tokens' }, terms: ['mock-token'] },
       { id: 'ref-doctor', label: 'Doctor and health', description: 'Preflight checks and the demo-health/1 endpoint.', group: 'setup', action: { type: 'route', href: '/api/health' } },

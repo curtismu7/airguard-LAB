@@ -39,7 +39,7 @@ test('the pack has a Why-it-matters entry, names no real company, tenant or docu
   for (const w of ['united', 'mileageplus', 'datapower', 'optum', 'uhg', 'air canada']) assert.ok(!t.includes(w), w);
   assert.ok(!/https?:\/\/(?!(localhost|example\.invalid))/.test(t), 'only localhost and .invalid links');
   assert.ok(!/\bdoor\b/.test(t)); assert.ok(!t.includes('sk-mock'));
-  const d = pack.cards.find((c) => c.id === 'concept-why-meridian-air').description;
+  const d = pack.cards.find((c) => c.id === 'concept-why-airguard').description;
   for (const w of ['Challenge:', 'Technical:', 'Business:', 'not a Ping claim']) assert.ok(d.includes(w), w);
   for (const g of pack.glossary) assert.ok(/Simulated in mock|MOCK/.test(g.definition), g.id);
 });

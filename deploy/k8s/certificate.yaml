@@ -2,10 +2,10 @@
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: meridian-air-lab
-  labels: { app: meridian-air-lab }
+  name: airguard-lab
+  labels: { app: airguard-lab }
 spec:
-  secretName: meridian-air-lab-tls
+  secretName: airguard-lab-tls
   dnsNames:
     - __SE_HOST__
   issuerRef:

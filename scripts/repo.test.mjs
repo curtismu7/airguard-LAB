@@ -24,10 +24,10 @@ test('package.json has the standard scripts, requires Node 26 and the Dockerfile
 
 test('the shelf entry is valid and portable: relative composeFile, loopback url, health path, catalog id D24, Demo kind', () => {
   const e = JSON.parse(read('docs/shelf-entry.json')).demos[0];
-  assert.equal(e.id, 'meridian-air-lab'); assert.equal(e.kind, 'Demo'); assert.equal(e.healthPath, '/api/health');
+  assert.equal(e.id, 'airguard-lab'); assert.equal(e.name, 'AirGuard Airlines LAB'); assert.equal(e.kind, 'Demo'); assert.equal(e.healthPath, '/api/health');
   assert.match(e.url, /^http:\/\/localhost:78\d\d$/);
   assert.equal(e.catalogId, 'D24');
-  assert.equal(e.composeFile, 'meridian-air-LAB/docker-compose.yml');
+  assert.equal(e.composeFile, 'airguard-LAB/docker-compose.yml');
   assert.ok(!path.isAbsolute(e.composeFile)); assert.ok(!/\/Users\//.test(JSON.stringify(e)));
 });
 
@@ -81,7 +81,7 @@ test('the CI workflow is GitHub-hosted, Node 26 only, and carries the forbidden-
 
 test('README follows the README standard: title ends in LAB, plain Tier, Repo and Catalog lines, the port text, the 12 sections in order', () => {
   const r = read('README.md');
-  assert.match(r.split('\n')[0], /^# .* LAB$/); assert.match(r, /^Tier: Demo$/m); assert.match(r, /^Repo: https:\/\/github\.com\/curtismu7\/meridian-air-LAB$/m);
+  assert.match(r.split('\n')[0], /^# .* LAB$/); assert.match(r, /^Tier: Demo$/m); assert.match(r, /^Repo: https:\/\/github\.com\/curtismu7\/airguard-LAB$/m);
   assert.match(r, /lsof -iTCP:7832 -sTCP:LISTEN -n -P/); assert.match(r, /PORT=<other port> npm start/); assert.match(r, /Port range for this app: 7800-7999\./);
   const at = (h) => r.indexOf(`\n## ${h}`);
   const order = ['The scenes', 'Run from a clone', 'Ports, and what to do', 'Mock and Real modes', 'The brain: Scripted or llama.cpp (owner opt-in)', 'What is simulated', 'Tests', 'Troubleshooting', 'Ownership'].map(at);
@@ -145,7 +145,7 @@ test('step 2: the web source has no outbound URL, no eval/Function, no raw HTML 
   assert.ok(files.length >= 10);
   for (const f of files) {
     const t = fs.readFileSync(f, 'utf8');
-    assert.ok(!/https?:\/\//.test(t.replace(/\/\/ .*$/gm, '').replace(/https:\/\/github\.com\/curtismu7\/meridian-air-LAB#readme/g, '')), `${path.basename(f)} names a URL`); // the Help button's own repo URL is allowed
+    assert.ok(!/https?:\/\//.test(t.replace(/\/\/ .*$/gm, '').replace(/https:\/\/github\.com\/curtismu7\/airguard-LAB#readme/g, '')), `${path.basename(f)} names a URL`); // the Help button's own repo URL is allowed
     assert.ok(!/dangerouslySetInnerHTML|\beval\(|new Function|\binnerHTML\b/.test(t), `${path.basename(f)} injects HTML or evaluates text`);
     assert.ok(!/['"]#[0-9a-fA-F]{3,8}['"]/.test(t), `${path.basename(f)} has a colour literal`);
     assert.ok(!/<a[ >]/.test(t), `${path.basename(f)} renders a link: link-outs are plain labels`);
@@ -158,7 +158,7 @@ test('step 2: the Dockerfile builds the web app in its own stage and copies only
   assert.equal((d.match(/^FROM node:26-alpine/gm) || []).length, 2); assert.match(d, /^USER node$/m);
 });
 
-test('review fix: package.json describes the 11 Meridian scenes, not the old catalog', () => {
+test('review fix: package.json describes the 11 airline scenes, not the old catalog', () => {
   const d = JSON.parse(read('package.json')).description;
   assert.match(d, /11 chat-first scenes/); assert.ok(!/87 use cases/i.test(d));
 });
@@ -240,4 +240,50 @@ test('owner 2026-11-09: no shipped file reads or points at the retired shared se
   };
   walk(root);
   assert.deepEqual(hits, []);
+});
+
+// The repo is airguard-LAB (owner, 2026-11-28; it was meridian-air-LAB). Every "meridian-air" left is on purpose, and this list is the whole of it:
+// anything else (a package, image, manifest, link or doc that still carries the old name) fails here.
+const KEEPS_OLD_NAME = {
+  'web/src/handoff.js': 'the /meridian-air/ proxy route and the from=meridian-air carry (tied to the PingOne callback path)',
+  'web/src/agno.test.jsx': 'pins that route and carry', 'web/src/resume.test.js': 'pins that route',
+  'docker-compose.yml': 'the LAB_ALLOWED_HOSTS default meridian-air.local.ping-devops.com (the proxy host)',
+  'scripts/owner/pingone-real-setup.mjs': 'the PingOne app names, the callback path and the .env header (tenant objects looked up by name)',
+  'scripts/owner-setup.test.mjs': 'pins those names', 'scripts/owner/p1az-add-actor.md': 'names the PingOne agent app',
+  'scripts/repo.test.mjs': 'pins the callback path and this list',
+  'server/src/flow.js': 'SIEM marker prefix and schema id', 'server/src/real.js': 'SIEM marker prefix and schema id', 'server/src/siem.js': 'SIEM marker prefix',
+  'server/test/siem.test.js': 'pins the SIEM marker prefix',
+  'server/src/app.js': 'schema ids', 'server/src/live.js': 'schema id', 'server/src/manifest.js': 'schema id', 'server/src/routes.js': 'schema ids',
+  'server/test/brain.test.js': 'schema id', 'web/src/testFixtures.js': 'schema ids', 'scripts/gen-manifest.mjs': 'schema id', 'scripts/gen-scenes.mjs': 'schema id',
+  'data/handoff.json': 'schema id', 'data/prompts.json': 'schema id', 'data/replies.json': 'schema id', 'data/usecases.json': 'schema id',
+  'server/src/mockjwt.js': 'the mock signing-key seed', 'server/src/mcpClient.js': 'the MCP clientInfo name',
+  'video/take.py': 'default .env path, changes with the folder rename (a later step)',
+  'docs/HANDOFF-2026-11-21.md': 'historical', 'docs/specs/2026-11-24-story-mode.md': 'a dated spec', 'CHANGELOG.md': 'history and the rename entry',
+  'server/test/brand.test.js': 'pins the retired names',
+  'README.md': 'the rename note and the /meridian-air/ route', 'CLAUDE.md': 'the rename note and what keeps the old name',
+};
+test('the repo-name strings are airguard: no tracked file still says meridian-air unless it is on the keep list', () => {
+  // A plain tree walk (no git): the lab's tests also run in air-test's copy, which has no .git.
+  const SKIP = new Set(['node_modules', 'dist', '.git', '.data', 'coverage', 'out']);
+  const files = [];
+  const walkAll = (dir) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (SKIP.has(e.name)) continue; const p = path.join(dir, e.name); if (e.isDirectory()) walkAll(p); else files.push(path.relative(root, p)); } };
+  walkAll(root);
+  assert.ok(files.length > 100, 'the sweep must see the tree');
+  const offenders = [];
+  for (const f of files) {
+    if (/\.(mp4|png|jpg|gif|ico|woff2?)$/i.test(f) || f === 'package-lock.json' || !fs.existsSync(path.join(root, f))) continue;
+    const t = fs.readFileSync(path.join(root, f));
+    if (t.includes(0)) continue;
+    if (/meridian[-_ ]?air/i.test(t.toString('utf8')) && !(f in KEEPS_OLD_NAME)) offenders.push(f);
+  }
+  assert.deepEqual(offenders, [], 'these still carry the old repo name (rename them, or add the file to KEEPS_OLD_NAME with the reason)');
+  for (const f of Object.keys(KEEPS_OLD_NAME)) { assert.ok(fs.existsSync(path.join(root, f)), `keep-list entry ${f} no longer exists`); assert.match(read(f), /meridian[-_ ]?air/i, `keep-list entry ${f} no longer carries the old name: remove it`); }
+  const lock = read('package-lock.json'); assert.ok(!/meridian/i.test(lock), 'package-lock.json names the old packages');
+  assert.deepEqual(['package.json', 'server/package.json', 'web/package.json'].map((f) => JSON.parse(read(f)).name), ['airguard-lab', '@airguard-lab/server', '@airguard-lab/web']);
+  assert.match(read('docker-compose.yml'), /^name: airguard-lab$/m); assert.match(read('docker-compose.yml'), /^  airguard-lab:$/m);
+  const wf = read('.github/workflows/image.yml'); assert.match(wf, /ghcr\.io\/\$\{GITHUB_REPOSITORY_OWNER,,\}\/airguard-lab/);
+  for (const f of fs.readdirSync(path.join(root, 'deploy/k8s'))) assert.ok(!/meridian/i.test(read(`deploy/k8s/${f}`)), f);
+  assert.match(read('deploy/k8s/ingress.yaml'), /secretName: airguard-lab-tls/); assert.match(read('deploy/k8s/certificate.yaml'), /secretName: airguard-lab-tls/);
+  assert.match(read('web/src/App.jsx'), /github\.com\/curtismu7\/airguard-LAB#readme/); assert.match(read('web/src/App.jsx'), /<VerifyMark id="airguard-lab"/);
+  const pack = JSON.parse(read('content-pack.json')); assert.equal(pack.id, 'airguard-lab'); assert.equal(pack.demo.id, 'airguard-lab'); assert.equal(pack.demo.name, 'AirGuard Airlines LAB');
 });

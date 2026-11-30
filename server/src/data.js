@@ -1,6 +1,6 @@
 // Story data. Every string may carry {{cast}} tokens; cast.js fills them from a vertical pack. A test fails on any token a pack does not define.
 // Labels with the tokens castOutcome, castTitle, castPersona, agentName and again are filled by the engine at run time (see EXTRA_TOKENS).
-export const TITLE = 'Meridian Air — Privilege in One Demo';
+export const TITLE = 'AirGuard Airlines — Privilege in One Demo';
 export const SOURCE_LABEL = 'catalog from the AI-DEMO2 demo (use-case catalog, recorded commit in data/usecases.json)';
 export const EXTRA_TOKENS = ['castOutcome', 'castTitle', 'castPersona', 'agentName', 'again'];
 
@@ -59,7 +59,7 @@ export const LABELS = {
 };
 
 export const WHY = {
-  id: 'why-meridian-air',
+  id: 'why-airguard',
   title: 'Why it matters: a customer-facing agent that cannot overreach',
   challenge: 'A customer-facing AI agent can be asked to do anything, by the customer or by someone pretending to be them. Without a token chain, a policy decision and a gateway, nobody can show who authorized what.',
   technical: 'Delegation with an act claim (RFC 8693), a policy decision on every call, step-up and human approval for risky writes, and a gateway that fails closed.',
@@ -75,7 +75,7 @@ export const TALK_TRACK = [
   { id: 'attacks', title: 'What the gateway refuses', say: 'Eleven attacks run in mock: wrong scope, wrong audience, a replayed proof, a forged actor, an exceeded intent, a missing act claim, a burst of calls, a validation outage. Each ends in the refusal the catalog names, and nothing reaches the tool.' },
   { id: 'live', title: 'Mock and live', say: 'Mock runs a whole use case offline. (If the owner turned on the local llama.cpp brain, the model only picks which use case to run; it never writes the answer, and the reasoning says so.) Live, which the owner switches on, makes two real calls to one identity provider environment: its discovery document and the agent\'s own token. It stops there, with no customer sign-in, no gateway and no tool call, and it lists the steps it did not run. That is what this lab can honestly show against a real tenant.' },
   { id: 'honesty', title: 'What is simulated', say: 'In Mock, everything. The tokens are mock and labelled. The use cases and their expected outcomes are the catalog\'s; the amounts, the events and the persona that make each one happen are the lab\'s. Use cases that need a feature flag run in mock and say what live feature they need.' },
-  { id: 'why-meridian-air', title: WHY.title, say: WHY_TEXT },
+  { id: 'why-airguard', title: WHY.title, say: WHY_TEXT },
 ];
 
 export const NOT_DEMONSTRATED = [

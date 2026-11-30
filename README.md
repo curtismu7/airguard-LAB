@@ -1,10 +1,10 @@
-# Meridian Air LAB
+# AirGuard Airlines LAB
 
-The Airline That Runs on Agents. One day at Meridian Air, told in 11 chat-first scenes: the passenger books through an MCP gateway, the copilot's LLM calls are routed and budgeted, a partner agent from AWS arrives over A2A, an attacker tries prompt injection, a $4,000 refund needs a human, and the auditor asks Elasticsearch for evidence. A simulation: a mock engine produces every token, hop and decision offline. An owner-only Real mode makes real calls to one PingOne environment.
+The Airline That Runs on Agents. One day at AirGuard Airlines, told in 11 chat-first scenes: the passenger books through an MCP gateway, the copilot's LLM calls are routed and budgeted, a partner agent from AWS arrives over A2A, an attacker tries prompt injection, a $4,000 refund needs a human, and the auditor asks Elasticsearch for evidence. A simulation: a mock engine produces every token, hop and decision offline. An owner-only Real mode makes real calls to one PingOne environment.
 
 Tier: Demo
 
-Repo: https://github.com/curtismu7/meridian-air-LAB
+Repo: https://github.com/curtismu7/airguard-LAB
 
 Catalog: D24
 
@@ -29,8 +29,8 @@ Catalog: D24
 Prerequisites: Node 26. Docker (OrbStack) only for the Docker form.
 
 ```
-git clone https://github.com/curtismu7/meridian-air-LAB.git
-cd meridian-air-LAB
+git clone https://github.com/curtismu7/airguard-LAB.git
+cd airguard-LAB
 npm ci
 npm run build
 npm run doctor
@@ -56,7 +56,7 @@ Open http://127.0.0.1:7834/ (health at `/api/health`). The port is published on 
 ## Ports, and what to do if the port is taken
 
 ```
-Ports: meridian-air-LAB listens on 7832 (set with PORT, default 7832).
+Ports: airguard-LAB listens on 7832 (set with PORT, default 7832).
 Port range for this app: 7800-7999.
 
 If the port is taken:
@@ -87,7 +87,8 @@ Owner-run only, never run by an agent. In order:
 
 - The full-Real gateway path is UNVERIFIED on a real tenant; the owner re-runs `node scripts/owner/pingone-real-setup.mjs --apply` once and then exercises one scene in Real.
 - The `agentcore-pingone-demo` hand-off (MA9) points at a lab whose Docker standalone is the governance/agentcore lab; verify the shelf id when the repo is published.
-- The GitHub repo `curtismu7/meridian-air-LAB` is a placeholder name until the owner creates it; the Help link and the clone URL assume it.
+- The repo is `curtismu7/airguard-LAB` (renamed from `meridian-air-LAB`, owner decision 2026-11-28). Until the GitHub rename lands, the Help link and the clone URL point at a name that does not exist yet; GitHub redirects the old name afterwards.
+- **Before recreating the stack from this branch (the compose project is now `airguard-lab`, so the container is `airguard-lab-airguard-lab-1`):** (1) update the shared lab-proxy (`AI-DEMO-Standalone/shared/lab-proxy/nginx.conf`: the upstream container name, which it pins, and the `/meridian-air/` locations) so it points at the new container; (2) stop the old project first with `docker compose -p meridian-air-lab down`, because it still holds `127.0.0.1:7832` and `:7834` and compose will not replace a different project (the new start fails with "port is already allocated", and the old `meridian-air-lab_default` network is left behind); (3) then start the new project. The shelf entry id (`airguard-lab`, composeFile `airguard-LAB/docker-compose.yml`) and the shelf's id-to-proxy-path map (which must still return `/meridian-air/`) change together with the GitHub and folder rename; until then the header verification mark (`<VerifyMark id="airguard-lab">`) finds no matching shelf entry and does not show. The lab proxy route stays `/meridian-air/` (it is tied to the PingOne callback URL).
 
 ## The brain: Scripted or llama.cpp (owner opt-in)
 

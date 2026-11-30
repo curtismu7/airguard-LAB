@@ -1,6 +1,6 @@
-# Meridian Air LAB: where each scene runs
+# AirGuard Airlines LAB: where each scene runs
 
-Owner rule: **if a standalone lab covers a scene, it hands off there; if it is fully demonstrated here, it stays in Meridian Air LAB.** A scene this lab also covers gets a "Go deeper" link instead of leaving the chat.
+Owner rule: **if a standalone lab covers a scene, it hands off there; if it is fully demonstrated here, it stays in AirGuard Airlines LAB.** A scene this lab also covers gets a "Go deeper" link instead of leaving the chat.
 
 This table is the tracking copy. Edit a row to change where a scene goes; the build turns it into the app's `handoff.json` and a test pins it.
 

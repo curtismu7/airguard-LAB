@@ -8,6 +8,7 @@ import { Tag } from "./Bits";
 import { ArrowNoLabel, EdgeLabels, FitOpen, Passport, PassportActions } from "../diagram-kit/DiagramKit.jsx";
 import { boxPassport, sidePoint } from "../diagram-kit/diagramKit.js";
 import "../diagram-kit/diagram-kit.css";
+import Json from "./JsonPane.jsx";
 
 const FIT = { padding: 0.08 };
 // At phone width fitting the whole wide diagram makes the text unreadable, so the first view fits the first two boxes whole (zoom 0.3 to 0.55; node text is
@@ -25,7 +26,7 @@ function Box({ data }) {
         </span>
       ))}
       {data.label}
-      {data.passport && <Passport p={data.passport} />}
+      {data.passport && <Passport p={data.passport} JsonView={Json} />}
     </div>
   );
 }
@@ -127,7 +128,15 @@ export default function PatternDiagram({ diagram, resetSignal = 0, lastRun = nul
   const [positions, setPositions] = useState(initial);
   const stepper = useDiagramStepper(diagram.steps.length);
   // The pattern as a graph (boxes and arrows) for the box details; a box's kind is its group.
-  const graph = useMemo(() => ({ nodes: diagram.nodes.map((n) => ({ id: n.id, label: n.label, group: n.kind })), edges: diagram.steps.map((st, i) => ({ source: st.from, target: st.to, label: `${i + 1}. ${st.label}` })), groups: diagram.groups }), [diagram]);
+  // The last run's hops ride on the matching arrows (a step names its hop as `hop`; the same kind lookup the Now line uses).
+  const hopsByEdge = useMemo(() => {
+    const byKind = new Map((lastRun?.run?.hops ?? []).map((h) => [h.kind, h]));
+    return diagram.steps.map((st) => {
+      const h = st.hop ? byKind.get(st.hop) : null;
+      return h ? { title: h.label ?? h.kind, fact: h.fact ?? "", verdict: h.verdict ?? "ok", request: h.request, response: h.response } : null;
+    });
+  }, [diagram, lastRun]);
+  const graph = useMemo(() => ({ nodes: diagram.nodes.map((n) => ({ id: n.id, label: n.label, group: n.kind })), edges: diagram.steps.map((st, i) => ({ id: `e${i}`, source: st.from, target: st.to, label: `${i + 1}. ${st.label}`, hop: hopsByEdge[i] ?? null })), groups: diagram.groups }), [diagram, hopsByEdge]);
   const [open, setOpen] = useState(() => { const box = new URLSearchParams(window.location.search).get("box"); return box && diagram.nodes.some((n) => n.id === box) ? box : null; }); // a shared link's box
   const onMove = useCallback((id, p) => setPositions((cur) => ({ ...cur, [id]: { x: p.x, y: p.y } })), []);
   const step = stepper.step >= 0 ? diagram.steps[stepper.step] : null;
