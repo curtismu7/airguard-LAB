@@ -43,3 +43,9 @@ test('video: the three lengths, recipes and the duration check (video/test_lengt
   if (run.error && (run.error).code === 'ENOENT') { t.skip('python3 is not available here'); return; }
   assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
 });
+
+test('video: a Real take uses Real wording, labels itself by its own mode and checks each scene\'s claim against the run (video/test_real_take.py)', t => {
+  const run = spawnSync('python3', ['video/test_real_take.py'], { cwd: root, encoding: 'utf8', timeout: 120_000 });
+  if (run.error && (run.error).code === 'ENOENT') { t.skip('python3 is not available here'); return; }
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+});

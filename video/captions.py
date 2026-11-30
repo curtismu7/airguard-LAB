@@ -6,7 +6,7 @@ The live Story and this video both read what it serves, so they cannot disagree 
 this file. (The lab's GET /api/story serves the vertical cast story to the UI, so the wording route takes the other name.) The lab must be running (take.py
 runs against it anyway).
 """
-import hashlib, json, os, urllib.error, urllib.request
+import hashlib, json, os, re, urllib.error, urllib.request
 from pathlib import Path
 
 def _flat(slide):
@@ -58,3 +58,37 @@ def load(app_url, local_file=None, timeout=15):
                              "container (`docker compose up -d --no-deps --force-recreate <service>`; a single-file bind mount keeps the old file until then), "
                              "or set ALLOW_STALE_WORDING=1 to record anyway")
     return from_captions(story)
+
+
+# --- Real wording (owner decision 2026-11-30: a Real recording never carries Mock wording) -----------------------------------------------------------------------
+# captions.md holds, beside each piece of Mock-flavoured wording, a "<key>-real" variant (slides and steps). A Real take swaps them in; the Mock take never sees them.
+MOCKISH = re.compile(r"\b(simulat\w*|mock\w*|stand-in\w*|sample|rehearsal)\b", re.I)
+
+def real_wording(opening, closing, steps, slides, short_opening=None):
+    """(opening, closing, steps, slides) with every '<key>-real' variant swapped in for its plain key. `short_opening` is the recipe's own opening slide key (e.g. 'opening-short'): its
+    '-real' variant replaces the plain one. The input is not changed. A plain key with no variant is left as it is (real_wording_left reports the ones that still read as Mock)."""
+    steps = dict(steps); slides = dict(slides)
+    for k in [k for k in steps if k.endswith("-real")]: steps[k[:-5]] = steps[k]
+    for k in [k for k in slides if k.endswith("-real")]:
+        base = k[:-5]
+        if base == "opening": opening = slides[k]
+        elif base == "closing": closing = slides[k]
+        slides[base] = slides[k]
+    if "opening-real" in slides: opening = slides["opening-real"]
+    if "closing-real" in slides: closing = slides["closing-real"]
+    return opening, closing, steps, slides
+
+def _text_of(d):
+    if not isinstance(d, dict): return ""
+    parts = [d.get(k) or "" for k in ("title", "text", "lead", "verdict", "header", "col_a_heading", "col_b_heading")]
+    parts += list(d.get("col_a_lines") or []) + list(d.get("col_b_lines") or [])
+    return " ".join(str(p) for p in parts)
+
+def real_wording_left(used):
+    """`used`: {name: slide-or-step dict} of what a Real take is about to show. Returns the names whose text still reads as Mock (simulated, mock, stand-in, sample, rehearsal), with the first
+    word that gave it away. A Real take refuses to record while this is not empty: a Real film must never say 'simulated'."""
+    out = {}
+    for name, d in used.items():
+        m = MOCKISH.search(_text_of(d))
+        if m: out[name] = m.group(0)
+    return out

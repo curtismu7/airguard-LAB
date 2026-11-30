@@ -658,3 +658,142 @@ Sign-in, screening, approval, identity, proof — the same control plane, the sa
 
 ## Verdict
 This cut is the simulated rehearsal. The live cut runs the identical chain against a real tenant.
+
+---
+
+# Slide: opening-real
+
+## Header
+AirGuard Airlines: agents on a trust plane
+
+## Title
+Agents act on their own. Who watches them?
+
+## Lead
+Give every agent the keys, or put a trust plane between the agent and everything it touches. This lab is the trust plane, running against a live tenant.
+
+## Column A: The obvious way
+- Each agent holds real credentials
+- Keys copied into code, config and laptops
+- Nothing in the middle decides or records
+
+## Column B: This demo: a trust plane
+- The agent proves who it is, every call
+- The gateway checks, injects, screens
+- Approvals, evidence and audit come free
+
+## Verdict
+This cut is a real run: the sign-in, the tokens and the gateway's answers come from a live tenant.
+
+---
+
+# Slide: opening-short-real
+
+## Header
+AirGuard Airlines: agents on a trust plane
+
+## Title
+Agents act on their own. Who watches them?
+
+## Lead
+A trust plane between every agent and everything it touches.
+
+## Column A: The obvious way
+- Each agent holds real credentials
+
+## Column B: This demo: a trust plane
+- Every call is checked and recorded
+
+## Verdict
+This cut is a real run: the sign-in, the tokens and the gateway's answers come from a live tenant.
+
+---
+
+# Slide: compare-real
+
+## Style
+compare
+
+## Left hop
+MA1:gateway-check
+
+## Right hop
+MA3:gateway-check
+
+## Header
+The gateway, answering two calls
+
+## Title
+An allowed call and a refused call
+
+## Lead
+Both sides are the gateway's own check, from two runs of this lab (MA1 and MA3). They are two different calls, so this shows two outcomes side by side, not one request with a single field changed.
+
+## Verdict
+Real runs: both sides are the gateway's own answers from live runs. The refusal names a reason; where the record holds no policy decision, the slide says so.
+
+---
+
+# Slide: observability-real
+
+## Style
+receipt
+
+## Header
+Before we close
+
+## Title
+What this run left behind
+
+## Lead
+The lab's own record of the runs you just watched: one row per decision, with the time the lab recorded it.
+
+## Column A: A permitted run
+- Filled in by the recording from the run's own record
+
+## Column B: A refused run
+- Filled in by the recording from the run's own record
+
+## Verdict
+Real run: each row is a reply the lab received from the tenant or the gateway. This lab reads no product logs, so no row is read from a log; a layer it cannot see is shown as not logged. Ids and tokens are masked; times are when the lab recorded the run, UTC.
+
+---
+
+# Slide: closing-real
+
+## Title
+One trust plane for everything an agent does
+
+## Lead
+Sign-in, identity, credentials and the gateway's decision: the same control plane, the same record, for every agent and every tool.
+
+## Column A: What the run showed
+- Every hop labelled and on screen
+- Each decision the gateway returned, as the lab received it
+
+## Column B: Where this goes next
+- Real mode signs in as you, against your tenant
+- The same hops, the same decisions, live
+
+## Verdict
+This cut is a real run: the sign-in, the tokens and the gateway's answers came from a live tenant.
+
+---
+
+# Step: signin-real
+
+## Title
+The traveler signs in
+
+## Text
+A real PingOne sign-in: the agent now acts as this person, and every hop names whose identity is in flight.
+
+---
+
+# Step: hops-real
+
+## Title
+Every hop, on the record
+
+## Text
+Browser to identity provider to agent to gateway to tool: this run's hops, as the live tenant and the gateway answered them.

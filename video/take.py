@@ -17,7 +17,7 @@ Two cuts (owner, 2026-11-25), both on the Movie reel page (it reads easier than 
 import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import captions, chapters, lengths, onscreen_mask, receipt, proof_inputs
+import captions, chapters, claims, lengths, onscreen_mask, receipt, proof_inputs
 from story_bridge import overlay_script, slide_payload as _slide_payload, hold_bubble, hold_slide as _hold_slide, speed_factor
 
 OPENING_SLIDE = CLOSING_SLIDE = STEPS = SLIDES = None   # filled in main() from the lab's /api/captions (the one shared parser)
@@ -48,7 +48,7 @@ CATALOG = ["MA1", "MA2", "MA3", "MA4", "MA5", "MA6", "MA7", "MA8", "MA9", "MA10"
 LENGTH = os.environ.get("LENGTH", "full")
 try: RECIPE = lengths.recipe(LENGTH)
 except ValueError as e: raise SystemExit(f"take.py: {e}")
-SCENES = list(RECIPE["scenes"])
+SCENES = lengths.scenes_for(LENGTH, HEADLESS_REAL)   # a Real take may walk a different scene set: only scenes whose captions the live tenant's answers back up (claims.py)
 REEL = RECIPE["reel"] or DETAIL   # the short cut skips the movie-reel step of each scene (the detail walk is the reel, so it always keeps it)
 if os.environ.get("SCENES_ONLY"): SCENES = [u.strip() for u in os.environ["SCENES_ONLY"].split(",") if u.strip() in CATALOG]   # a hand-picked list overrides the recipe (and its length check)
 TOTAL = None   # set in main(): sign-in + 2 captions per scene (hops, reel) (overview cut)
@@ -113,6 +113,16 @@ def main():
         OPENING_SLIDE, CLOSING_SLIDE, STEPS, SLIDES = captions.load(APP, Path(__file__).parent / "captions.md")
     except ValueError as e:
         log("cannot read the wording:", e); raise SystemExit(f"take.py: {e}")
+    if HEADLESS_REAL:   # a Real recording never carries Mock wording: swap in every "<key>-real" variant, then refuse while anything about to be shown still reads as Mock
+        OPENING_SLIDE, CLOSING_SLIDE, STEPS, SLIDES = captions.real_wording(OPENING_SLIDE, CLOSING_SLIDE, STEPS, SLIDES)
+        used = {"opening": OPENING_SLIDE if not RECIPE["opening"] else SLIDES.get(RECIPE["opening"]), "closing": CLOSING_SLIDE, "compare": SLIDES.get("compare"), "observability": SLIDES.get("observability")}
+        for uc in SCENES: used[f"slide {uc.lower()}"] = SLIDES.get(uc.lower()); used[f"step {uc.lower()}"] = STEPS.get(uc.lower())
+        if RECIPE["signin"] and not DETAIL: used["step signin"] = STEPS.get("signin")
+        used["step hops"] = STEPS.get("hops")
+        left = captions.real_wording_left({k: v for k, v in used.items() if v})
+        if left:
+            log("Mock wording left in a Real take:", left)
+            raise SystemExit(f"take.py: a Real take cannot record wording that reads as Mock ({', '.join(f'{k}: {w!r}' for k, w in left.items())}): add a '-real' variant in video/captions.md")
     if RECIPE["opening"]:   # the short cut's own opening slide (captions.md "# Slide: opening-short"): a missing one is refused before anything is recorded
         if RECIPE["opening"] not in SLIDES: raise SystemExit(f"take.py: LENGTH={LENGTH} needs the slide '# Slide: {RECIPE['opening']}' in video/captions.md (and a lab serving it)")
         OPENING_SLIDE = SLIDES[RECIPE["opening"]]
@@ -221,10 +231,13 @@ def main():
         if SAMPLE and not HEADLESS_REAL and mode == "real":
             page.select_option('[data-testid="mode-select"]', "mock"); page.wait_for_timeout(800)
             log("switched to mock for the sample cut")
+        RUN_MODE = "real" if mode == "real" else "mock"   # the mode the take actually RECORDS in (after the switch above), for the proof strip, the counts and every chip
+        REAL = RUN_MODE == "real"
+        result.update(mode=RUN_MODE)
         count = {"n": 0}
-        HOLD = speed_factor(page, RECIPE["speed"])   # the shared speed for this length (hold.js SPEEDS): every hold below is multiplied by it
+        HOLD = speed_factor(page, lengths.speed_for(LENGTH, REAL))   # the shared speed for this length (hold.js SPEEDS): every hold below is multiplied by it
         acct = {"hold": 0.0, "run_wait": 0.0}        # the holds the video will contain (summed, so a rehearsal can predict the length) and the time spent waiting for runs
-        result.update(length=LENGTH, speed=RECIPE["speed"], hold_factor=HOLD)
+        result.update(length=LENGTH, speed=lengths.speed_for(LENGTH, REAL), hold_factor=HOLD)
         stills = []                       # (png, seconds to hold it) in order, the stills cut only
         live = {"on": STILLS, "end": None}   # the stills cut records the opening live (until the first scene's walk starts), then captures stills
         stills_dir = WORK / "stills"
@@ -250,7 +263,7 @@ def main():
             if not PROOF: return
             done = {k: v for k, v in (result.get("hops") or {}).items() if k in SCENES and SCENES.index(k) <= SCENES.index(uc)}
             if not done: return page.evaluate("() => window.__cm.proof(null)")
-            counts = page.evaluate("([h, m]) => window.__proof.proofCounts(h, m)", [proof_inputs.proof_hops(done), "mock"])
+            counts = page.evaluate("([h, m]) => window.__proof.proofCounts(h, m)", [proof_inputs.proof_hops(done, REAL), RUN_MODE])
             drawn = page.evaluate("c => window.__proof.proofCells(c)", counts)
             page.evaluate("o => window.__cm.proof(o)", dict(cells=drawn["cells"], tag=drawn["tag"], elapsed=chapters.clock(video_t())))
 
@@ -275,7 +288,7 @@ def main():
             """A caption with wording given here (the per-scene diagram shots), not from captions.md. n/total override the take's own count (the detail cut counts steps within a scene)."""
             count["n"] += 1
             if basis:   # the shared check first: a chip the run cannot back up is not drawn, and the take is not ok (a `proven` chip in a Mock run is refused)
-                bad = page.evaluate("b => window.__proof.basisCheck({basis: b}, {mode: 'mock', hops: []})", basis)
+                bad = page.evaluate("([b, m, h]) => window.__proof.basisCheck({basis: b}, {mode: m, hops: h})", [basis, RUN_MODE, proof_inputs.proof_hops(result.get("hops") or {}, REAL)])
                 if bad: log("basis refused:", bad); result.setdefault("basis_problems", []).extend(bad); basis = None
                 else: result.setdefault("basis_chips", []).append(dict(kind=basis["kind"], source=basis.get("source"), title=title[:60]))
             page.evaluate("o => window.__cm.cap(o)", dict(n=n if n is not None else count["n"], total=total if total is not None else TOTAL, title=title, text=text, target=target, lines=lines, prefer=prefer, spot=bool(SPOTLIGHT and target), basis=basis))
@@ -329,7 +342,7 @@ def main():
                 head = f"{uc} · {info['title']}" + (f" ({info['status']})" if info["status"] and info["status"].lower() != "done" else "")
                 hop = next((h for h in (result.get("hops") or {}).get(uc, []) if h.get("title") == info["title"] and h.get("source") != "not-run"), None)
                 caption(head, (info["narrative"] if len(info["narrative"]) <= 300 else info["narrative"][:300].rsplit(" ", 1)[0] + "…") or info["title"], target='[data-testid="sdp-narrative"]', prefer="below", n=i, total=len(frames),
-                        basis=proof_inputs.basis_for_hop(hop) if hop else None)   # the chip comes from the hop's own record: its first versioned citation, else simulated (a Mock run proves nothing)
+                        basis=proof_inputs.basis_for_hop(hop, uc, REAL) if hop else None)   # the chip comes from the hop's own record: in a Real take `proven` (the hop is in this run), in Mock its first versioned citation, else simulated (a Mock run proves nothing)
                 # 2. Then the field that matters. Open every collapsed field of the request and response so the values (grant type, scope, tool,
                 #    arguments) are on screen, pick the most telling visible one (the tool and its arguments first, the bare status last) and scroll to it.
                 hot = page.evaluate("""() => {
@@ -403,6 +416,17 @@ def main():
             result[f"{uc}_evidence"] = ev
             if obs_last["rec"]: result.setdefault("obs", {})[uc] = obs_last["rec"]   # the record of THIS run (a re-run replaces it)
             if obs_last["hops"]: result.setdefault("hops", {})[uc] = obs_last["hops"]
+            set_proof(uc)   # the strip counts THIS scene's run from the moment its caption is up (it used to lag one scene behind: the run was only counted at the next scene)
+            if HEADLESS_REAL and uc in claims.UNCHECKED: result.setdefault("claims_unchecked", {})[uc] = claims.UNCHECKED[uc]   # a claim no hop can show: not checked, listed for a person
+            if HEADLESS_REAL:   # the captions of this scene claim an outcome (claims.py): check it against the live run's own hops BEFORE any caption is recorded as if the run had shown it
+                met, expected, saw = claims.check(uc, obs_last["hops"]) if obs_last["hops"] else (False, claims.SAYS[claims.CLAIMS.get(uc)], "no run record was captured")
+                result.setdefault("claims", {})[uc] = dict(expected=expected, saw=saw, met=met)
+                if not met:
+                    why = f"{uc}: the captions claim {expected}; the live run showed {saw}. That is the tenant's policy, not something the take can change or fake."
+                    log(why); result.setdefault("claim_unmet", {})[uc] = why
+                    if not REHEARSE:   # a rehearsal only reports (it is how the recipe is chosen); a recording stops here, before minutes of video of a claim the run did not show
+                        result["ok"] = False; (WORK / "result.json").write_text(json.dumps(result, indent=1))
+                        raise SystemExit("take.py: " + why)
             # The details the owner asked the video to show (2026-11-25): open every hop of this run so the
             # request/response JSON is on screen, then point the caption at the expanded hop list. The hop
             # labels come from the page, so the bubble names the tools this run actually used.
@@ -445,8 +469,10 @@ def main():
             if not pw:
                 raise RuntimeError("HEADLESS_REAL needs MA_VIDEO_PASSWORD in the environment (never committed)")
             page.fill('[data-testid="signin-password"]', pw)
+            t_sign = time.monotonic()
             page.click('[data-testid="signin-submit"]')
             page.wait_for_selector("text=Signed in", timeout=30000)
+            acct["run_wait"] += time.monotonic() - t_sign; log(f"real sign-in took {time.monotonic() - t_sign:.1f}s (waiting for the tenant, not scripted)")   # the tenant's own latency, like a run's: reported, not counted against the target
         if not DETAIL and RECIPE["signin"]: bubble("signin", target='[data-testid="mode-select"]', prefer="below")
         for uc in SCENES:
             scene_labels[uc] = chapters.scene_label((SLIDES.get(uc.lower()) or {}).get("title") or uc) or uc
@@ -462,7 +488,10 @@ def main():
         if RAIL: page.evaluate("() => window.__cm.rail(null)")   # the closing slide is clean, and so is the frame after it
         if PROOF: page.evaluate("() => window.__cm.proof(null)")   # the strip is gone before the closing slides (the opening slide has none yet)
         cs = SLIDES.get("compare")   # an allowed call and a refused call side by side: both resolved from the runs just recorded, and refused (not drawn, take not ok) unless proof.js approves the pair
-        if cs and cs.get("style") == "compare":
+        cs_scenes = {str(cs.get(k) or "").split(":")[0] for k in ("left_hop", "right_hop")} if cs else set()
+        if cs and cs.get("style") == "compare" and not cs_scenes <= set(SCENES):   # a recipe that does not walk both scenes has nothing to compare: no slide (and no failure)
+            log(f"compare slide skipped: this take does not walk {sorted(cs_scenes - set(SCENES))}")
+        elif cs and cs.get("style") == "compare":
             left, right = proof_inputs.compare_sides(result.get("hops"), cs.get("left_hop"), cs.get("right_hop"))
             problems = page.evaluate("([l, r]) => window.__proof.compareCheck(l, r)", [left, right])
             if problems:
@@ -494,7 +523,7 @@ def main():
             if leaks != 0: log("WARNING: real values reached the page (or the mask did not load): do not publish this take")
         blemished = [k[:-9] for k, v in result.items() if k.endswith("_evidence") and HEADLESS_REAL and " REAL" in v and "not in this run" in v]
         if blemished: log("WARNING: scenes that still show hops not run after the retries:", blemished); result["blemished"] = blemished
-        result["ok"] = result.get("mask_leaks", 0) == 0 and not blemished and not result.get("compare_problems") and not result.get("basis_problems")   # a take that leaked, or still shows a failed hop, is never ok
+        result["ok"] = result.get("mask_leaks", 0) == 0 and not blemished and not result.get("compare_problems") and not result.get("basis_problems") and not result.get("claim_unmet")   # a take that leaked, or still shows a failed hop, is never ok
         result["clip"] = clip_window(clip["first"], clip["last"]); log("clip window (s):", result["clip"])
         video = page.video
         ctx.close()

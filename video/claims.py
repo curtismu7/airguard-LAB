@@ -1,0 +1,60 @@
+"""What a scene's CAPTIONS claim the run shows, checked against the run's own hops (never typed). A Real take records captions that say "the rate limit refuses the loop", "the approval goes to a person by CIBA":
+those are claims about the live tenant's policy, and a tenant that does not enforce that policy (yet) answers allowed. The take must not record such a caption as if the run had shown it, so it checks
+right after the run and stops with a clear reason (or, in a rehearsal, reports the real outcome so a recipe can be chosen from scenes whose claims hold).
+
+  CLAIMS[scene]            "permit" (no refusal in the run), "refusal" (a decision hop refused WITH a named reason), "permit_then_refusal" (an allowed decision, then a refusal), "hold" (a human-approval hop)
+  observed(hops)           what the run did: {"refused": bool, "reason": bool, "allowed": bool, "hold": bool, "refusals": n, "decisions": n}
+  check(scene, hops)       (met, expected, saw)
+
+The expectations come from the lab's own catalog (data/usecases.json expectedOutcome) and the caption wording: MA3 DENY_429 -> refusal, MA7 DENY -> refusal, MA4 PERMIT_THEN_DENY -> permit_then_refusal, MA6 -> hold (its caption:
+"the approval goes to a person by CIBA"), PERMIT scenes -> permit, MA9 GUIDED_DEMO -> no claim about a decision.
+Decision points in this lab: the Authorize decision and the gateway check (their verdict ok = allowed, deny = refused, obligation = a hold).
+"""
+DECISION_KINDS = ("authorize-decision", "gateway-check")
+HOLD_KINDS = ("ciba-authorize", "ciba-poll")
+
+CLAIMS = {"MA1": "permit", "MA2": "permit", "MA3": "refusal", "MA4": "permit_then_refusal", "MA5": "permit", "MA6": "hold", "MA7": "refusal", "MA8": "permit", "MA9": None, "MA10": "permit", "MA11": "permit"}
+# Hops a caption's claim RESTS ON, beyond a decision: the scene's own distinctive hop (from the Mock chain; the Real chain must have it too). MA2: the broker's LLM plan; MA10: the credential swap.
+REQUIRES = {"MA2": ("llm-plan",), "MA10": ("credential-swap",)}
+# Claims no hop of the run can show (redaction of a profile, an entry in the customer's SIEM): they are not checked, and the take lists them in result.json ("claims_unchecked") so a person decides.
+UNCHECKED = {"MA8": "the profile comes back redacted", "MA11": "the audit entry is in the customer's SIEM"}
+SAYS = {"permit": "an allowed call and no refusal", "refusal": "a refusal that names its reason", "permit_then_refusal": "an allowed call, then a refusal",
+        "hold": "a hold for a human approval (a CIBA hop)", None: "nothing about a decision"}
+
+def _ran(h): return isinstance(h, dict) and h.get("source") != "not-run" and h.get("verdict") != "skip"
+
+def observed(hops):
+    hops = [h for h in (hops or []) if _ran(h)]
+    dec = [h for h in hops if h.get("kind") in DECISION_KINDS]
+    refused = [h for h in dec if h.get("verdict") == "deny"]
+    allowed = [h for h in dec if h.get("verdict") == "ok"]
+    held = any(h.get("kind") in HOLD_KINDS for h in hops) or any(h.get("verdict") == "obligation" for h in dec)
+    reason = any((h.get("decision_reason") or h.get("why") or h.get("error") or h.get("failed_check")) for h in refused)
+    order_ok = False
+    if allowed and refused:   # an allowed decision comes before a refusal (hop order is the run's order)
+        order_ok = min(h.get("n") or 0 for h in allowed) < max(h.get("n") or 0 for h in refused)
+    return {"refused": bool(refused), "reason": reason, "allowed": bool(allowed), "hold": held, "allowed_then_refused": order_ok, "refusals": len(refused), "decisions": len(dec)}
+
+def _saw(o):
+    if o["hold"]: return "a hold for a human approval"
+    if o["refused"]: return "a refusal" + (" with a reason" if o["reason"] else " with no reason on the record")
+    if o["allowed"]: return "an allowed call, nothing refused or held"
+    return "no decision hop at all"
+
+def check(scene, hops):
+    """(met, expected, saw). A scene with no claim is always met. A scene whose caption rests on a distinctive hop (REQUIRES) is met only if the run has that hop."""
+    claim = CLAIMS.get(str(scene).upper())
+    o = observed(hops); saw = _saw(o); expected = SAYS[claim]
+    need = REQUIRES.get(str(scene).upper())
+    if need:
+        have = {h.get("kind") for h in (hops or []) if _ran(h)}
+        missing = [k for k in need if k not in have]
+        expected = f"{expected} and the hop(s) it rests on ({', '.join(need)})"
+        if missing: return False, expected, f"{saw}; no {', '.join(missing)} hop in the run"
+    if claim is None: return True, expected, saw
+    if claim == "permit": met = not o["refused"]   # a held-then-approved permit is still not a refusal
+    elif claim == "refusal": met = o["refused"] and o["reason"]
+    elif claim == "permit_then_refusal": met = o["allowed_then_refused"] and o["reason"]
+    elif claim == "hold": met = o["hold"]
+    else: met = False
+    return bool(met), expected, saw
