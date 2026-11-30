@@ -83,6 +83,48 @@ describe("createOverlay: chapter rail", () => {
   });
 });
 
+describe("createOverlay: spotlight (opt-in)", () => {
+  // jsdom has no layout: the target's box is computed from the body's transform the way a browser would (scale about the origin, then translate)
+  const place = (base) => {
+    document.body.innerHTML = '<div id="t"></div>'; document.body.style.transform = ""; document.body.style.transformOrigin = "";
+    const t = document.getElementById("t");
+    t.getBoundingClientRect = () => {
+      const tf = document.body.style.transform || ""; const k = Number((/scale\(([\d.]+)\)/.exec(tf) || [0, 1])[1]);
+      const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(tf); const dx = m ? Number(m[1]) : 0; const dy = m ? Number(m[2]) : 0;
+      const [ox, oy] = (document.body.style.transformOrigin || "0px 0px").split(" ").map(parseFloat);
+      const f = (v, o, d) => o + (v - o) * k + d;
+      return { left: f(base.l, ox, dx), right: f(base.l + base.w, ox, dx), top: f(base.t, oy, dy), bottom: f(base.t + base.h, oy, dy), width: base.w * k, height: base.h * k };
+    };
+  };
+  const cap = (o, extra) => o.cap({ n: 1, total: 1, title: "t", text: "x", target: "#t", ...extra });
+  test("a spot caption dims harder and magnifies the target, and clear() puts the page back", () => {
+    place({ l: 300, t: 300, w: 200, h: 40 }); const o = mk(); cap(o, { spot: true });
+    expect(document.querySelector(".story-hl").classList.contains("spot")).toBe(true);
+    expect(document.body.style.transform).toContain("scale(1.7)");
+    expect(parseFloat(document.querySelector(".story-hl").style.height)).toBeCloseTo(40 * 1.7 + 10, 0);   // the red box wraps the MAGNIFIED target
+    expect(document.documentElement.style.overflow).toBe("hidden");
+    o.clear(); expect(document.body.style.transform).toBe(""); expect(document.documentElement.style.overflow).toBe("");
+  });
+  test("without spot nothing changes: no zoom, no spot class (live Story is untouched)", () => {
+    place({ l: 300, t: 300, w: 200, h: 40 }); const o = mk(); cap(o);
+    expect(document.body.style.transform).toBe(""); expect(document.querySelector(".story-hl").classList.contains("spot")).toBe(false);
+  });
+  test("a number sets the largest zoom, and a target that already fills the screen is not zoomed", () => {
+    place({ l: 300, t: 300, w: 200, h: 40 }); const o = mk(); cap(o, { spot: 1.3 }); expect(document.body.style.transform).toContain("scale(1.3)");
+    place({ l: 20, t: 20, w: 900, h: 600 }); cap(o, { spot: true }); expect(document.body.style.transform).toBe("");
+  });
+  test("a target near an edge is moved back on screen after the zoom, and a second caption starts from the unzoomed page", () => {
+    place({ l: 4, t: 300, w: 200, h: 40 }); const o = mk(); cap(o, { spot: true });
+    const r = document.getElementById("t").getBoundingClientRect(); expect(r.left).toBeGreaterThanOrEqual(24 - 0.01);
+    place({ l: 300, t: 300, w: 200, h: 40 }); cap(o, { spot: true }); cap(o, { spot: true });
+    expect(document.body.style.transform).toMatch(/^scale\(1\.7\)$/);   // not scale(1.7) twice
+  });
+  test("a missing target is a plain bubble: no zoom, no error", () => {
+    document.body.innerHTML = ""; const o = mk(); expect(() => o.cap({ n: 1, total: 1, title: "t", text: "x", target: "#nope", spot: true })).not.toThrow();
+    expect(document.body.style.transform).toBe("");
+  });
+});
+
 describe("createOverlay", () => {
   test("a bubble shows the number, 'n of N', the title and text, and a highlight on its target", () => {
     document.body.innerHTML = '<button id="send">Send</button>';
@@ -342,7 +384,7 @@ describe("StoryBar", () => {
     act(() => s.set({ paused: true })); fireEvent.click(screen.getByTestId("story-play")); expect(s.calls.at(-1)[0]).toBe("resume");
   });
 
-  test("waiting on the viewer: the message says it is their turn and is marked for the red slow blink; not while a run is in flight or Play is playing", () => {
+  test("waiting on the viewer: the message says it is their turn and is marked for the amber wait tone; not while a run is in flight or Play is playing", () => {
     const s = fakeStory({ kind: "bubble", isPrompt: true, promptKind: "text" }); render(<StoryBar story={s} />);
     const msg = screen.getByTestId("story-msg");
     expect(msg).toHaveTextContent("Your turn: press Send, then Next"); expect(msg).toHaveAttribute("data-your-turn", "true");

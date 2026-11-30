@@ -35,6 +35,7 @@ PROFILES = {"monitor": dict(viewport=(1920, 1080), dsf=1, scale=1.3, font="L"),
 _prof = PROFILES[PROFILE_NAME]
 VW, VH = (int(os.environ.get("VW", 0)) or _prof["viewport"][0]), (int(os.environ.get("VH", 0)) or _prof["viewport"][1])
 SCALE = float(os.environ.get("SCALE", _prof["scale"]))
+SPOTLIGHT = os.environ.get("SPOTLIGHT") != "0"   # the spotlight (owner 2026-11-30, on by default): a caption with a target dims the rest of the page and magnifies the target; SPOTLIGHT=0 records without it
 RAIL = os.environ.get("RAIL") != "0"   # the chapter rail (owner 2026-11-29: on by default): one segment per scene along the bottom; RAIL=0 records without it
 CUT = os.environ.get("CUT", "overview")
 if CUT not in ("overview", "detail", "stills"): raise SystemExit(f"take.py: CUT must be overview, detail or stills, not {CUT!r}")
@@ -221,7 +222,7 @@ def main():
         def caption(title, text, target=None, lines=None, secs=None, prefer=None, n=None, total=None):
             """A caption with wording given here (the per-scene diagram shots), not from captions.md. n/total override the take's own count (the detail cut counts steps within a scene)."""
             count["n"] += 1
-            page.evaluate("o => window.__cm.cap(o)", dict(n=n if n is not None else count["n"], total=total if total is not None else TOTAL, title=title, text=text, target=target, lines=lines, prefer=prefer))
+            page.evaluate("o => window.__cm.cap(o)", dict(n=n if n is not None else count["n"], total=total if total is not None else TOTAL, title=title, text=text, target=target, lines=lines, prefer=prefer, spot=bool(SPOTLIGHT and target)))
             snap(f"step-{count['n']:02d}")
             hold_s = secs if secs is not None else hold_bubble(page, text, lines)
             if STILLS and not live["on"]: still(hold_s)   # captured, not waited out

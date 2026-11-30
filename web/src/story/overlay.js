@@ -7,6 +7,7 @@
 //   overlay.slide({ title, lead, colA:{heading,lines}, colB:{heading,lines}, verdict, image, wide });
 //   overlay.slide({ ..., style: 'receipt' });   // the run receipt: the lines of both columns become timestamped rows, each with its origin tag (logged / simulated / reply / not logged)
 //   overlay.rail({ scenes:[{ key, label, weight }], index, step, steps, elapsed });   // the chapter rail (the video): one segment per scene, the current one filling; rail() with no scenes removes it
+//   overlay.cap({ ..., spot: true });   // spotlight (opt-in, the video): dim everything but the target and magnify it (spot: a number sets the largest zoom, default 1.7); a caption without spot is unchanged
 //   overlay.scrollSlide();  overlay.clear();  overlay.destroy();
 
 export const OVERLAY_Z = 2147483640;   // the Story bar sits above this (OVERLAY_Z + 7)
@@ -15,48 +16,60 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
   if (!doc) throw new Error('createOverlay needs a document');
   const S = scale; const px = (n) => `${Math.round(n * S)}px`; const z = OVERLAY_Z;
   const css = `
-  .story-hl{position:fixed;z-index:${z + 4};border:3px solid #ff3b57;border-radius:10px;box-shadow:0 0 0 9999px rgba(8,10,13,.28);pointer-events:none;transition:all .25s}
-  .story-bub{box-sizing:border-box;position:fixed;z-index:${z + 5};width:${px(470)};max-width:calc(100vw - 24px);background:#f7f8fc;color:#14202e;border:3px solid #e3002b;border-radius:20px;padding:${px(14)} ${px(20)} ${px(14)} ${px(64)};font:${px(18)}/1.4 system-ui,sans-serif;box-shadow:0 14px 36px rgba(0,0,0,.55)}
-  .story-bub .n{position:absolute;left:${px(14)};top:${px(14)};width:${px(36)};height:${px(36)};border-radius:50%;background:#e3002b;color:#fff;font:700 ${px(19)}/${px(36)} system-ui;text-align:center}
-  .story-bub h3{margin:0 0 4px;font-size:${px(19)};color:#14202e !important;font-weight:800}
-  .story-bub p{margin:0;color:#233044}
+  .story-hl{position:fixed;z-index:${z + 4};border:3px solid var(--accent);border-radius:10px;box-shadow:0 0 0 9999px color-mix(in srgb, var(--box-dark) 30%, transparent);pointer-events:none;transition:all .25s}
+  .story-bub{box-sizing:border-box;position:fixed;z-index:${z + 5};width:${px(470)};max-width:calc(100vw - 24px);background:var(--surface);color:var(--text);border:3px solid var(--accent);border-radius:20px;padding:${px(14)} ${px(20)} ${px(14)} ${px(64)};font:${px(18)}/1.4 var(--font-primary),sans-serif;box-shadow:0 14px 36px var(--shadow-ink)}
+  .story-bub .n{position:absolute;left:${px(14)};top:${px(14)};width:${px(36)};height:${px(36)};border-radius:50%;background:var(--accent);color:var(--on-accent);font:700 ${px(19)}/${px(36)} var(--font-primary),sans-serif;text-align:center}
+  .story-bub h3{margin:0 0 4px;font-size:${px(19)};color:var(--text) !important;font-weight:800}
+  .story-bub p{margin:0;color:var(--text-body)}
   .story-bub ul{margin:8px 0 0;padding:0;list-style:none}
-  .story-bub li{margin:6px 0;padding:6px 9px;background:#e8ebf3;border-radius:6px;font:${px(15)}/1.5 ui-monospace,Menlo,monospace;color:#051727;font-weight:600;word-break:break-word;overflow-wrap:anywhere}
-  .story-bub .of{position:absolute;right:14px;top:10px;font-size:${px(12)};color:#5b667a}
-  .story-tail{position:absolute;width:22px;height:22px;background:#f7f8fc;border:3px solid #e3002b;transform:rotate(45deg)}
-  .story-slide{box-sizing:border-box;position:fixed;z-index:${z + 6};inset:0;display:flex;align-items:center;justify-content:center;background:#051727;font:17px/1.5 system-ui,sans-serif;padding:24px}
-  .story-slide .card{zoom:${S};box-sizing:border-box;width:min(1100px,calc(94vw / ${S}));max-height:calc(92vh / ${S});overflow-y:auto;background:#0f2236;color:#f2f4f7;border:3px solid #e3002b;border-radius:24px;padding:32px 40px;box-shadow:0 24px 60px rgba(0,0,0,.6)}
-  .story-slide h1{margin:0 0 10px;font-size:32px;font-weight:800;color:#fff}
-  .story-slide .header{margin:0 0 8px;font-size:22px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#ff6b81}
-  .story-slide .lead{margin:0 0 20px;color:#c7d0dc;font-size:19px}
+  .story-bub li{margin:6px 0;padding:6px 9px;background:var(--surface-2);border-radius:6px;font:${px(15)}/1.5 var(--font-mono);color:var(--box-dark);font-weight:600;word-break:break-word;overflow-wrap:anywhere}
+  .story-bub .of{position:absolute;right:14px;top:10px;font-size:${px(12)};color:var(--muted)}
+  .story-tail{position:absolute;width:22px;height:22px;background:var(--surface);border:3px solid var(--accent);transform:rotate(45deg)}
+  .story-slide{box-sizing:border-box;position:fixed;z-index:${z + 6};inset:0;display:flex;align-items:center;justify-content:center;background:var(--box-dark);font:17px/1.5 var(--font-primary),sans-serif;padding:24px}
+  .story-slide .card{zoom:${S};box-sizing:border-box;width:min(1100px,calc(94vw / ${S}));max-height:calc(92vh / ${S});overflow-y:auto;background:var(--surface);color:var(--text-body);border:3px solid var(--accent);border-radius:24px;padding:32px 40px;box-shadow:0 24px 60px var(--shadow-ink)}
+  .story-slide h1{margin:0 0 10px;font-size:32px;font-weight:800;color:var(--on-box)}
+  .story-slide .header{margin:0 0 8px;font-size:22px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--danger-text)}
+  .story-slide .lead{margin:0 0 20px;color:var(--muted);font-size:19px}
   .story-slide .cols{display:grid;grid-template-columns:1fr 1fr;gap:28px}
   @media (max-width:760px){ .story-slide .cols{grid-template-columns:1fr} }
   .story-slide .card.withimg{width:min(1400px,calc(98vw / ${S}))}
   .story-slide .card.withimg h1{font-size:28px;margin-bottom:6px}.story-slide .card.withimg .lead{margin-bottom:12px}
   .story-slide .split{display:grid;grid-template-columns:1.25fr 1fr;gap:26px;align-items:start;margin-bottom:6px}
-  .story-slide .split img{width:100%;border-radius:10px;border:1px solid #2a3b52;background:#fff}
-  .story-slide .col h2{margin:0 0 8px;font-size:19px;color:#8fbcff}
-  .story-slide .col.colb h2{color:#ffb4a8}
+  .story-slide .split img{width:100%;border-radius:10px;border:1px solid var(--border);background:var(--surface)}
+  .story-slide .col h2{margin:0 0 8px;font-size:19px;color:var(--status-info)}
+  .story-slide .col.colb h2{color:var(--danger-text)}
   .story-slide .col ul{margin:0;padding-left:20px}
   .story-slide .col li{margin:7px 0;font-size:18px}
-  .story-slide .verdict{margin:22px 0 0;padding-top:16px;border-top:1px solid #2a3b52;font-weight:700;color:#fff;font-size:18px}
-  .story-slide .receipt{width:100%;border-collapse:collapse;margin:4px 0 0;background:var(--surface,#fffdf7);color:var(--text,#1a2430);border-radius:6px;font:${px(13)}/1.4 ui-monospace,Menlo,monospace;box-shadow:0 8px 24px rgba(0,0,0,.45)}
-  .story-slide .receipt caption{caption-side:top;text-align:center;font:800 ${px(15)} system-ui,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:var(--text,#1a2430);background:var(--surface,#fffdf7);padding:10px 12px 8px;border-radius:6px 6px 0 0}
-  .story-slide .receipt td{padding:4px 12px;border-top:1px dashed color-mix(in srgb,var(--muted,#5b6776) 45%,transparent);vertical-align:top}
-  .story-slide .receipt td.t{color:var(--muted,#5b6776);white-space:nowrap;width:1%}
-  .story-slide .receipt td.w{white-space:nowrap;width:1%;font-weight:700}
+  .story-slide .verdict{margin:22px 0 0;padding-top:16px;border-top:1px solid var(--border);font-weight:700;color:var(--on-box);font-size:18px}
+  .story-slide .card.rcpt{width:min(1500px,calc(96vw / ${S}));background:transparent;border:0;box-shadow:none;padding:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:56px;align-items:center;overflow:visible}
+  .story-slide .card.rcpt .rcpt-l h1{font-size:54px;line-height:1.05;margin:0 0 18px}
+  .story-slide .card.rcpt .rcpt-l .header{font-size:20px;letter-spacing:.18em;margin:0 0 14px;color:color-mix(in srgb,var(--danger-text) 45%,var(--on-box))}
+  .story-slide .card.rcpt .rcpt-l .lead{font-size:24px;line-height:1.45;color:color-mix(in srgb,var(--on-box) 85%,transparent);margin:0 0 18px}
+  .story-slide .card.rcpt .rcpt-l .verdict{font-size:19px;margin-top:0}
+  @media (max-width:760px){ .story-slide .card.rcpt{grid-template-columns:1fr;gap:28px} }
+  .story-slide .paper{filter:drop-shadow(0 22px 30px var(--shadow-ink));transform:rotate(1.4deg)}
+  .story-slide .receipt{width:100%;border-collapse:collapse;background:var(--surface);color:var(--text);font:16px/1.35 ui-monospace,Menlo,monospace;
+    -webkit-mask:linear-gradient(black,black) top/100% calc(100% - 12px) no-repeat,conic-gradient(from -45deg at bottom,transparent,black 1deg 89deg,transparent 90deg) bottom/24px 12px repeat-x;
+    mask:linear-gradient(black,black) top/100% calc(100% - 12px) no-repeat,conic-gradient(from -45deg at bottom,transparent,black 1deg 89deg,transparent 90deg) bottom/24px 12px repeat-x;padding-bottom:12px}
+  .story-slide .receipt caption{display:table-caption;caption-side:top;text-align:center;font:800 30px system-ui,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--text);background:var(--surface);padding:22px 12px 2px}
+  .story-slide .receipt th.sub{font:400 14px/1.3 ui-monospace,Menlo,monospace;color:var(--muted);text-align:center;padding:0 18px 12px}
+  .story-slide .receipt td{padding:9px 14px;border-top:1px dashed color-mix(in srgb,var(--muted) 45%,transparent);vertical-align:top}
+  .story-slide .receipt td.t{color:var(--muted);white-space:nowrap;width:1%}
+  .story-slide .receipt td.m b{display:block;font-weight:800}
+  .story-slide .receipt td.m span{display:block;color:var(--text);opacity:.85;font-size:14px}
   .story-slide .receipt td.tg{text-align:right;white-space:nowrap;width:1%}
-  .story-slide .receipt .tag{display:inline-block;font:700 ${px(11)} system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;padding:1px 7px;border-radius:4px;color:var(--tg);background:color-mix(in srgb,var(--tg) 12%,var(--surface,#fffdf7))}
-  .story-slide .receipt .tag.logged{--tg:var(--status-ok,#1d7a43)}.story-slide .receipt .tag.simulated{--tg:var(--status-warn,#8a5a00)}
-  .story-slide .receipt .tag.reply{--tg:var(--status-info,#12538d)}.story-slide .receipt .tag.not-logged{--tg:var(--muted,#556070)}
-  .story-slide .receipt tfoot td{border-top:2px solid var(--text,#1a2430);font-weight:700;padding:8px 12px}
-  .story-rail{box-sizing:border-box;position:fixed;left:0;right:0;bottom:0;z-index:${z + 3};padding:${px(10)} ${px(18)} ${px(10)};background:rgba(5,23,39,.95);border-top:${px(2)} solid rgba(255,255,255,.25);color:#fff;font:${px(14)}/1.3 system-ui,sans-serif;pointer-events:none}
+  .story-slide .receipt .tag{display:inline-block;font:800 13px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;padding:2px 9px;border-radius:5px;color:var(--tg);background:color-mix(in srgb,var(--tg) 12%,var(--surface))}
+  .story-slide .receipt .tag.logged{--tg:var(--status-ok)}.story-slide .receipt .tag.simulated{--tg:var(--status-warn)}
+  .story-slide .receipt .tag.reply{--tg:var(--status-info)}.story-slide .receipt .tag.not-logged{--tg:var(--muted)}
+  .story-slide .receipt tfoot td{border-top:3px solid var(--text);font-weight:800;padding:14px 14px 10px;font-size:16px}
+  .story-hl.spot{box-shadow:0 0 0 9999px color-mix(in srgb,var(--box-dark) 80%,transparent)}
+  .story-rail{box-sizing:border-box;position:fixed;left:0;right:0;bottom:0;z-index:${z + 5};padding:${px(10)} ${px(18)} ${px(10)};background:color-mix(in srgb,var(--box-dark) 95%,transparent);border-top:${px(2)} solid color-mix(in srgb,var(--on-box) 25%,transparent);color:var(--on-box);font:${px(14)}/1.3 system-ui,sans-serif;pointer-events:none}
   .story-rail .now{display:flex;justify-content:space-between;gap:12px;margin:0 0 ${px(7)};font-weight:700}
   .story-rail .now .t{font-family:ui-monospace,Menlo,monospace;white-space:nowrap;opacity:.85}
   .story-rail .trk,.story-rail .lbl{display:flex;gap:${px(4)}}
-  .story-rail .seg{position:relative;height:${px(6)};border-radius:99px;background:rgba(255,255,255,.3);overflow:hidden}
-  .story-rail .seg.cur{height:${px(8)};margin-top:${px(-1)};outline:${px(1)} solid rgba(255,255,255,.9);outline-offset:${px(1)}}
-  .story-rail .seg i{position:absolute;inset:0;background:#fff;transform-origin:left;border-radius:99px}
+  .story-rail .seg{position:relative;height:${px(6)};border-radius:99px;background:color-mix(in srgb,var(--on-box) 30%,transparent);overflow:hidden}
+  .story-rail .seg.cur{height:${px(8)};margin-top:${px(-1)};outline:${px(1)} solid color-mix(in srgb,var(--on-box) 90%,transparent);outline-offset:${px(1)}}
+  .story-rail .seg i{position:absolute;inset:0;background:var(--on-box);transform-origin:left;border-radius:99px}
   .story-rail .lbl{margin-top:${px(6)}}
   .story-rail .lbl span{font-size:${px(12)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.7}
   .story-rail .lbl span.cur{opacity:1;font-weight:700}`;
@@ -66,7 +79,10 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     if (!root() || doc.getElementById('story-style')) return;
     const st = doc.createElement('style'); st.id = 'story-style'; st.textContent = css; (doc.head || root()).appendChild(st);
   };
-  const wipe = () => { while (els.length) els.pop().remove(); };
+  // Spotlight: the page body is scaled around the target (a transform, so nothing re-renders and nothing is re-read) and put back by wipe().
+  let zoomed = null;
+  const unzoom = () => { if (!zoomed) return; const b = doc.body; if (b) { b.style.transform = zoomed.t; b.style.transformOrigin = zoomed.o; } root().style.overflow = zoomed.ov; zoomed = null; };
+  const wipe = () => { unzoom(); while (els.length) els.pop().remove(); };
   let lastCap = null; let raf = null;
   let tick = null; let lastKey = null;
   const stopTick = () => { if (tick !== null) { clearInterval(tick); tick = null; } };
@@ -83,15 +99,19 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
   function receipt(o) {
     const rows = [...o.colA.lines, ...o.colB.lines].map((l) => { const m = LINE.exec(l); return m ? { t: m[1], who: m[2], tag: TAGS[m[3]] || null, text: m[4] } : { t: '', who: '', tag: null, text: l }; });
     rows.sort((a, b) => (a.t && b.t ? (a.t < b.t ? -1 : a.t > b.t ? 1 : 0) : 0));   // stable: an unparsed row keeps its place
-    const tb = el('table', 'receipt'); tb.append(el('caption', '', 'Run receipt'));
+    const paper = el('div', 'paper'); const tb = el('table', 'receipt'); tb.append(el('caption', '', 'Run receipt'));
+    const times = rows.map((r) => r.t).filter(Boolean);
+    if (times.length) { const th = el('thead'); const tr = el('tr'); const h = el('th', 'sub', `${times[0].slice(0, 8)} – ${times[times.length - 1].slice(0, 8)} UTC · ${rows.length} line${rows.length === 1 ? '' : 's'}`); h.colSpan = 3; tr.append(h); th.append(tr); tb.append(th); }
     const body = el('tbody');
     rows.forEach((r) => {
-      const tr = el('tr'); tr.append(el('td', 't', r.t), el('td', 'w', r.who), el('td', '', r.text));
+      const tr = el('tr'); const m = el('td', 'm');
+      if (r.who) m.append(el('b', '', r.who)); m.append(el(r.who ? 'span' : 'b', '', r.text));
+      tr.append(el('td', 't', r.t), m);
       const td = el('td', 'tg'); if (r.tag) td.append(el('span', `tag ${r.tag[0]}`, r.tag[1])); tr.append(td); body.append(tr);
     });
     const count = (k) => rows.filter((r) => r.tag && r.tag[0] === k).length;
-    const foot = el('tfoot'); const ftr = el('tr'); const fd = el('td', '', `${count('logged')} logged · ${count('simulated')} simulated · ${count('reply')} reply · ${count('not-logged')} not logged`); fd.colSpan = 4; ftr.append(fd); foot.append(ftr);
-    tb.append(body, foot); return tb;
+    const foot = el('tfoot'); const ftr = el('tr'); const fd = el('td', '', `${count('logged')} logged · ${count('simulated')} simulated · ${count('reply')} reply · ${count('not-logged')} not logged`); fd.colSpan = 3; ftr.append(fd); foot.append(ftr);
+    tb.append(body, foot); paper.append(tb); return paper;
   }
 
   function slide(o) {
@@ -100,8 +120,12 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     const cols = o.style === 'receipt' ? receipt(o) : el('div', 'cols');
     const col = (cls, c) => { const d = el('div', `col ${cls}`); d.append(el('h2', '', c.heading)); const ul = el('ul'); c.lines.forEach((l) => ul.append(el('li', '', l))); d.append(ul); return d; };
     if (o.style !== 'receipt') cols.append(col('cola', o.colA), col('colb', o.colB));
-    if (o.header) card.append(el('p', 'header', o.header));   // what the demo is (rule 29: every first page has a title)
-    card.append(el('h1', '', o.title), el('p', 'lead', o.lead), cols, el('p', 'verdict', o.verdict));
+    if (o.header && o.style !== 'receipt') card.append(el('p', 'header', o.header));   // what the demo is (rule 29: every first page has a title)
+    if (o.style === 'receipt') {
+      card.classList.add('rcpt'); const rl = el('div', 'rcpt-l');
+      if (o.header) rl.append(el('p', 'header', o.header));
+      rl.append(el('h1', '', o.title), el('p', 'lead', o.lead), el('p', 'verdict', o.verdict)); card.append(rl, cols);
+    } else card.append(el('h1', '', o.title), el('p', 'lead', o.lead), cols, el('p', 'verdict', o.verdict));
     // An image is shown only when the page was given one (a local, gitignored assets folder). Nothing ships in the repo; a broken one is removed.
     if (o.image) {
       card.classList.add('withimg');
@@ -117,7 +141,7 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
   }
 
   // The chapter rail (the recorded video): one segment per scene, sized by `weight` (default 1), done scenes full, the current one filling by step/steps, the label of the current scene
-  // above it with the elapsed time the caller formats. It sits under the bubbles and under every slide card (z + 3), so the opening and closing slides stay clean, and
+  // above it with the elapsed time the caller formats. It sits under every slide card and above the spotlight dim (z + 5; the bubble is drawn after it, so it stays on top), so the opening and closing slides stay clean, and
   // it is not part of what a caption or a slide wipes: it stays until rail() is called with no scenes (or destroy). It never takes a click.
   let railEl = null;
   function rail(o) {
@@ -154,19 +178,33 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
   const startTick = () => { if (!follow || tick !== null) return; tick = view.setInterval(() => { if (!lastCap) return stopTick(); if (boxKey(lastCap) !== lastKey) draw(lastCap, false); }, 120); };
   function cap(o) { lastCap = o; listen(); draw(o, true); reflow(); startTick(); }
 
+  function zoomTo(t, o, vw, vh) {
+    const b = doc.body; if (!b) return;
+    const r = t.getBoundingClientRect(); const w = r.right - r.left; const h = r.bottom - r.top; if (!(w > 0 && h > 0)) return;
+    const k = Math.min(typeof o.spot === 'number' ? o.spot : 1.7, 0.6 * vw / w, 0.62 * vh / h); if (!(k > 1.05)) return;   // a target that already fills the screen is not zoomed
+    const bo = b.getBoundingClientRect();
+    zoomed = { t: b.style.transform, o: b.style.transformOrigin, ov: root().style.overflow };
+    b.style.transformOrigin = `${(r.left + r.right) / 2 - bo.left}px ${(r.top + r.bottom) / 2 - bo.top}px`; b.style.transform = `scale(${k})`; root().style.overflow = 'hidden';
+    const z = t.getBoundingClientRect(); const M = 24; let dx = 0; let dy = 0;   // keep the magnified box on screen
+    if (z.right - z.left > vw - 2 * M || z.left < M) dx = M - z.left; else if (z.right > vw - M) dx = vw - M - z.right;
+    if (z.bottom - z.top > vh - 2 * M || z.top < M) dy = M - z.top; else if (z.bottom > vh - M) dy = vh - M - z.bottom;
+    if (dx || dy) b.style.transform = `translate(${dx}px, ${dy}px) scale(${k})`;
+  }
+
   function draw(o, scroll) {
     ensure(); wipe();
     const vw = view.innerWidth || 1200; const vh = (view.innerHeight || 800) - (railEl ? railEl.getBoundingClientRect().height : 0); let W = Math.round(470 * S);   // the chapter rail is the bottom edge: a highlight or bubble never sits under it
     const GAP = 26; const M = 12;
     const t = resolve(o.target); lastKey = boxKey(o);
     if (scroll && t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });   // instant: a smooth scroll would be measured half way
+    if (o.spot && t) zoomTo(t, o, vw, vh);
     const r0 = t ? t.getBoundingClientRect() : null;
     // Clamp the highlight to the viewport: a target wider or taller than the screen (a floating panel dragged
     // partly off-screen, a modal that hangs over an edge) drew a red box cut off by the screen, which reads
     // as "the box is too small / off". What stays visible is exactly what is on screen.
     const r = r0 ? { left: Math.max(r0.left, 0), top: Math.max(r0.top, 0), right: Math.min(r0.right, view.innerWidth || 1200), bottom: Math.min(r0.bottom, vh) } : null;
     if (r) {
-      const h = el('div', 'story-hl'); h.style.cssText = `left:${r.left - 5}px;top:${r.top - 5}px;width:${r.right - r.left + 10}px;height:${r.bottom - r.top + 10}px`;
+      const h = el('div', o.spot ? 'story-hl spot' : 'story-hl'); h.style.cssText = `left:${r.left - 5}px;top:${r.top - 5}px;width:${r.right - r.left + 10}px;height:${r.bottom - r.top + 10}px`;
       root().appendChild(h); els.push(h);
     }
     const b = el('div', 'story-bub'); b.setAttribute('role', 'status');
