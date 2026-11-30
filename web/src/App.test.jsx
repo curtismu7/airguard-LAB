@@ -72,6 +72,14 @@ describe("header, Real-or-mock modal and side nav", () => {
     expect(screen.getByTestId("mode-modal").textContent).toMatch(/MA6/);
   });
 
+  test("a failed /api/info shows no modal even when /api/mode answers (hosted and real level are unknown)", async () => {
+    const inner = mockApi({ live: "allowed", info: { real: { level: "full" } } });
+    vi.stubGlobal("fetch", (url, opts) => (String(url) === "/api/info" ? Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ error: "boom" }) }) : inner(url, opts)));
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("mode").textContent).toMatch(/Mode: mock/));
+    expect(screen.queryByTestId("mode-modal")).toBeNull();
+  });
+
   test("the hosted build opens on a MOCK modal that says hosted and simulated, and has no banner", async () => {
     const hostedBanner = "HOSTED AND SIMULATED: this is the hosted copy of the lab, mock only.";
     api = mockApi({ info: { hosted: true, hostedBanner } });
