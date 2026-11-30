@@ -11,10 +11,13 @@ from pathlib import Path
 
 def _flat(slide):
     try:
+        compare = slide.get("style") == "compare"   # a compare slide has no columns: it names the two hops it compares (resolved by the take from the run)
+        a = slide.get("colA") or {}; b = slide.get("colB") or {}
         return {
             "image": slide.get("image"), "wide": bool(slide.get("wide")), "style": slide.get("style"), "header": slide.get("header"), "title": slide["title"], "lead": slide["lead"],
-            "col_a_heading": slide["colA"]["heading"], "col_a_lines": list(slide["colA"]["lines"]),
-            "col_b_heading": slide["colB"]["heading"], "col_b_lines": list(slide["colB"]["lines"]),
+            "col_a_heading": a["heading"] if not compare else None, "col_a_lines": list(a["lines"]) if not compare else [],
+            "col_b_heading": b["heading"] if not compare else None, "col_b_lines": list(b["lines"]) if not compare else [],
+            "left_hop": slide.get("leftHop"), "right_hop": slide.get("rightHop"),
             "verdict": slide["verdict"],
         }
     except (KeyError, TypeError) as e:
@@ -26,7 +29,7 @@ def from_captions(story):
         if k not in story:
             raise ValueError(f"/api/captions: the wording has no '{k}'")
     try:
-        steps = {k: {"title": v["title"], "text": v["text"]} for k, v in story["steps"].items()}
+        steps = {k: {"title": v["title"], "text": v["text"], "basis": v.get("basis")} for k, v in story["steps"].items()}
     except (KeyError, TypeError) as e:
         raise ValueError(f"/api/captions: a step is missing {e}") from None
     return _flat(story["opening"]), _flat(story["closing"]), steps, {k: _flat(v) for k, v in story["slides"].items()}

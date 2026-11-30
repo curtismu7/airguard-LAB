@@ -5,7 +5,7 @@ import StoryToggle, { readView, storyKey } from "./StoryToggle";
 import StoryBar from "./StoryBar";
 import { createOverlay } from "./overlay";
 
-beforeEach(() => { localStorage.clear(); document.body.innerHTML = ""; document.querySelectorAll(".story-hl,.story-bub,.story-slide,.story-rail").forEach((e) => e.remove()); });
+beforeEach(() => { localStorage.clear(); document.body.innerHTML = ""; document.querySelectorAll(".story-hl,.story-bub,.story-slide,.story-rail,.story-proof").forEach((e) => e.remove()); });
 const made = [];
 const mk = (opts) => { const o = createOverlay(opts); made.push(o); return o; };   // every overlay is destroyed after its test: a live one keeps listening for resize
 afterEach(() => { made.splice(0).forEach((o) => o.destroy()); document.getElementById("story-style")?.remove(); });
@@ -122,6 +122,104 @@ describe("createOverlay: spotlight (opt-in)", () => {
   test("a missing target is a plain bubble: no zoom, no error", () => {
     document.body.innerHTML = ""; const o = mk(); expect(() => o.cap({ n: 1, total: 1, title: "t", text: "x", target: "#nope", spot: true })).not.toThrow();
     expect(document.body.style.transform).toBe("");
+  });
+});
+
+describe("createOverlay: compare slide (idea 4)", () => {
+  const base = { title: "Same agent, two calls", lead: "Same agent, same gateway", verdict: "The refusal named its reason.", style: "compare" };
+  const left = { outcome: "allowed", title: "Book one seat to Denver", request: "POST /mcp · tools/call", tool: "book_flight", amount: "$412", key: "lab-airline-key", status: "200", decision: "booking confirmed", reason: "1 seat · ref ****4821" };
+  const right = { outcome: "refused", title: "Rebook 400 seats in one batch", tool: "book_flight", amount: "$164,800", key: "lab-airline-key", status: "403", decision: "per-key budget cap", reason: "limit $5,000 per call · reason named" };
+  test("two halves with an ALLOWED and a REFUSED stamp, the request rows and the response from the records, and the pill between them", () => {
+    mk().slide({ ...base, left, right, diff: "One field differs: amount" });
+    const sides = [...document.querySelectorAll(".cmp-side")];
+    expect(sides.map((x) => x.className)).toEqual(["cmp-side ok", "cmp-side no"]);
+    expect(sides.map((x) => x.querySelector(".cmp-stamp").textContent)).toEqual(["allowed", "refused"]);
+    expect(sides[0].querySelector(".cmp-box").textContent).toBe("tool: book_flightamount: $412agent key: lab-airline-key");
+    expect(sides[1].querySelector(".cmp-resp").textContent).toContain("403 · refused: per-key budget cap");
+    expect(sides[1].querySelector(".cmp-resp").textContent).toContain("limit $5,000 per call · reason named");
+    expect(document.querySelector(".cmp-pill").textContent).toBe("One field differs: amount");
+    expect(document.querySelector(".card.cmp")).not.toBeNull(); expect(document.querySelector(".cols")).toBeNull();
+  });
+  test("a refusal with no policy decision says so and never calls itself a policy check", () => {
+    mk().slide({ ...base, left, right: { outcome: "refused", status: "401", tool: "book_flight" } });
+    const t = document.querySelectorAll(".cmp-resp")[1].textContent;
+    expect(t).toContain("401 · refused: no policy decision recorded"); expect(t.toLowerCase()).not.toContain("policy check");
+  });
+  test("a missing field is not drawn (nothing is invented), text goes in as text, and no pill without a diff", () => {
+    mk().slide({ ...base, left: { outcome: "allowed", tool: "<img src=x onerror=alert(1)>" }, right });
+    expect(document.querySelector(".cmp-side img")).toBeNull();
+    expect(document.querySelector(".cmp-side.ok .cmp-box").textContent).toBe("tool: <img src=x onerror=alert(1)>");
+    expect(document.querySelector(".cmp-side.ok .cmp-resp")).toBeNull();
+    expect(document.querySelector(".cmp-pill")).toBeNull();
+  });
+  test("a long reason wraps inside its half (no cut text) and an outcome that is neither gets a neutral stamp", () => {
+    const reason = "x".repeat(400);
+    mk().slide({ ...base, left: { outcome: "info", status: "202" }, right: { ...right, reason } });
+    expect(document.querySelectorAll(".cmp-side")[1].querySelector(".cmp-resp").textContent).toContain(reason);
+    expect(document.querySelector(".cmp-side.na .cmp-stamp").textContent).toBe("info");
+  });
+  test("with a side missing the slide still draws its words and no pill; other slide styles are unchanged", () => {
+    const o = mk(); o.slide({ ...base, left, diff: "x" });
+    expect(document.querySelectorAll(".cmp-side")).toHaveLength(1); expect(document.querySelector(".cmp-pill")).toBeNull(); expect(document.querySelector(".story-slide h1").textContent).toBe("Same agent, two calls");
+    o.slide({ title: "t", lead: "l", verdict: "v", colA: { heading: "A", lines: ["a"] }, colB: { heading: "B", lines: ["b"] } });
+    expect(document.querySelector(".card.cmp")).toBeNull();
+  });
+});
+
+describe("createOverlay: basis chip (idea 5)", () => {
+  const cap = (o, extra) => o.cap({ n: 1, total: 1, title: "t", text: "x", ...extra });
+  test("proven, spec and simulated each draw their chip and the source line, as text", () => {
+    const o = mk();
+    cap(o, { basis: { kind: "proven", source: "hop 4 decision record" } });
+    expect(document.querySelector(".story-bub .basis .chip.proven").textContent).toBe("✓ Proven in this run");
+    expect(document.querySelector(".story-bub .basis .src").textContent).toBe("Source: hop 4 decision record");
+    cap(o, { basis: { kind: "spec", source: "MCP 2025-11-25 §3" } });
+    expect(document.querySelectorAll(".story-bub .basis")).toHaveLength(1);   // a redraw replaces the bubble
+    expect(document.querySelector(".story-bub .basis .chip.spec").textContent).toBe("From the spec");
+    cap(o, { basis: { kind: "simulated", source: "<b>x</b>" } });
+    expect(document.querySelector(".story-bub .basis .chip.simulated").textContent).toBe("Simulated");
+    expect(document.querySelector(".story-bub .basis b")).toBeNull(); expect(document.querySelector(".story-bub .basis .src").textContent).toBe("Source: <b>x</b>");
+  });
+  test("a caption with no basis, an unknown kind or no source is unchanged or has no source line", () => {
+    const o = mk(); cap(o); expect(document.querySelector(".story-bub .basis")).toBeNull();
+    cap(o, { basis: { kind: "certain", source: "x" } }); expect(document.querySelector(".story-bub .basis")).toBeNull();
+    cap(o, { basis: { kind: "simulated", source: null } }); expect(document.querySelector(".story-bub .basis .chip")).not.toBeNull(); expect(document.querySelector(".story-bub .basis .src")).toBeNull();
+  });
+});
+
+describe("createOverlay: proof counter (idea 2)", () => {
+  test("draws one cell per valid count with its label, value and note, and a tag and the clock", () => {
+    mk().proof({ cells: [{ label: "Hops run", value: 12, note: "5 not in this run" }, { label: "Refused", value: 0 }], tag: "simulated", elapsed: "2:05" });
+    const cells = [...document.querySelectorAll(".story-proof .cell")];
+    expect(cells.map((c) => c.querySelector(".l").textContent)).toEqual(["Hops run", "Refused"]);
+    expect(cells.map((c) => c.querySelector(".v").firstChild.textContent)).toEqual(["12", "0"]);   // a real zero is shown
+    expect(cells[0].querySelector(".n").textContent).toBe("5 not in this run");
+    expect(document.querySelector(".story-proof .tag").textContent).toBe("simulated"); expect(document.querySelector(".story-proof .t").textContent).toBe("2:05");
+  });
+  test("a value that is not a whole number >= 0 is left out, never drawn as 0 or blank; with no valid cell there is no strip", () => {
+    const o = mk(); o.proof({ cells: [{ label: "a", value: null }, { label: "b", value: undefined }, { label: "c", value: NaN }, { label: "d", value: -1 }, { label: "e", value: 1.5 }, { label: "f", value: "3" }, { label: "", value: 2 }, { label: "ok", value: 4 }] });
+    expect([...document.querySelectorAll(".story-proof .cell .l")].map((x) => x.textContent)).toEqual(["ok"]);
+    o.proof({ cells: [{ label: "a", value: null }] }); expect(document.querySelector(".story-proof")).toBeNull();
+    o.proof({ cells: "nope" }); expect(document.querySelector(".story-proof")).toBeNull();
+  });
+  test("it replaces rather than stacks, survives a caption, a slide and a clear, and proof(null) and destroy remove it; it never takes clicks", () => {
+    const o = mk(); o.proof({ cells: [{ label: "a", value: 1 }] }); o.proof({ cells: [{ label: "b", value: 2 }] });
+    expect(document.querySelectorAll(".story-proof")).toHaveLength(1); expect(document.querySelector(".story-proof .l").textContent).toBe("b");
+    o.cap({ n: 1, total: 1, title: "t", text: "x" }); o.clear();
+    o.slide({ title: "t", lead: "l", verdict: "v", colA: { heading: "A", lines: ["a"] }, colB: { heading: "B", lines: ["b"] } }); o.clear();
+    expect(document.querySelector(".story-proof")).not.toBeNull();
+    expect(document.getElementById("story-style").textContent).toMatch(/\.story-proof\{[^}]*pointer-events:none/);
+    o.proof(null); expect(document.querySelector(".story-proof")).toBeNull();
+    o.proof({ cells: [{ label: "a", value: 1 }] }); o.destroy(); expect(document.querySelector(".story-proof")).toBeNull();
+  });
+  test("the red box and the bubble start below the strip, never under it", () => {
+    document.body.innerHTML = '<div id="t"></div>';
+    const t = document.getElementById("t"); t.getBoundingClientRect = () => ({ left: 100, top: 10, width: 300, height: 300, right: 400, bottom: 310 });
+    const o = mk(); o.proof({ cells: [{ label: "a", value: 1 }] });
+    document.querySelector(".story-proof").getBoundingClientRect = () => ({ height: 60 });
+    o.cap({ n: 1, total: 1, title: "t", text: "x", target: "#t" });
+    expect(parseFloat(document.querySelector(".story-hl").style.top)).toBe(60 - 5);   // the box's top is clamped to the strip's bottom edge (less the 5px ring)
+    expect(parseFloat(document.querySelector(".story-bub").style.top)).toBeGreaterThanOrEqual(60 + 12);
   });
 });
 

@@ -1,0 +1,46 @@
+import sys, unittest
+sys.path.insert(0, __import__("os").path.dirname(__file__))
+from proof_inputs import compact_hop, proof_hops, compare_sides, basis_for_hop
+
+def hop(n, kind, verdict="ok", source="mock", **kw):
+    return {"n": n, "kind": kind, "verdict": verdict, "source": source, "title": kw.pop("title", kind), **kw}
+
+MA1 = [hop(1, "sign-in"), hop(2, "authorize-decision", decision="PERMIT", decision_reason="no rule restricts this call"), hop(3, "gateway-check", status=200, method="tools/call", tool="booking__book-seat"), hop(4, "step-up", "skip", "not-run")]
+MA3 = [hop(1, "sign-in"), hop(2, "gateway-check", "deny", status=429, method="tools/call", tool="get_itinerary", error="rate_limited", failed_check="rate_limited", why="call 61 in the window; the limit is 30 per 60 s"), hop(3, "tool-refused", "deny")]
+RAW = {"n": 5, "kind": "gateway-check", "verdict": "deny", "source": "mock", "title": "Gateway", "spec": {"refs": [{"label": "RFC 6750 §3"}]},
+       "request": {"headers": {"authorization": "Bearer SECRET"}, "body": {"method": "tools/call", "params": {"name": "x", "arguments": {"amount": 4000}}}},
+       "response": {"status": 429, "body": {"error": "rate_limited", "checks": [{"check": "sig", "ok": True}, {"check": "rate_limited", "ok": False, "why": "too many"}]}}}
+
+class Compact(unittest.TestCase):
+    def test_keeps_the_fields_and_never_a_header_or_token(self):
+        c = compact_hop(RAW); self.assertEqual((c["status"], c["tool"], c["amount"], c["error"], c["why"], c["ref"]), (429, "x", 4000, "rate_limited", "too many", "RFC 6750 §3"))
+        self.assertNotIn("SECRET", str(c))
+    def test_odd_input_is_not_an_error(self):
+        self.assertEqual(compact_hop(None)["kind"], None); self.assertIsNone(compact_hop({"response": "x"})["status"])
+
+class Hops(unittest.TestCase):
+    def test_ran_decision_and_origin_come_from_the_hop(self):
+        by = {"MA1": MA1, "MA3": MA3}; hs = {h["id"]: h for h in proof_hops(by)}
+        self.assertEqual(hs["MA1:gateway-check:3"]["decision"], "allowed"); self.assertEqual(hs["MA3:gateway-check:2"]["decision"], "refused")
+        self.assertIsNone(hs["MA3:tool-refused:3"]["decision"])   # the refusal's consequence is not a second decision
+        self.assertFalse(hs["MA1:step-up:4"]["ran"]); self.assertEqual(hs["MA1:sign-in:1"]["origin"], "simulated")
+    def test_an_obligation_decides_nothing_yet(self):
+        self.assertIsNone(proof_hops({"MA6": [hop(1, "authorize-decision", "obligation")]})[0]["decision"])
+
+class Compare(unittest.TestCase):
+    def test_sides_are_copied_from_the_hops(self):
+        l, r = compare_sides({"MA1": MA1, "MA3": MA3}, "MA1:gateway-check", "MA3:gateway-check")
+        self.assertEqual((l["outcome"], l["tool"], l["status"]), ("allowed", "booking__book-seat", 200)); self.assertIn("PERMIT", l["decision"])
+        self.assertEqual((r["outcome"], r["tool"], r["status"]), ("refused", "get_itinerary", 429)); self.assertNotIn("decision", r)   # a bare refusal: the overlay says no policy decision recorded
+        self.assertIn("rate_limited: call 61", r["reason"])
+    def test_a_missing_hop_is_none(self):
+        self.assertEqual(compare_sides({"MA1": MA1}, "MA1:nope", "MA9:gateway-check"), (None, None))
+    def test_a_hop_that_did_not_run_is_not_resolved(self):
+        self.assertIsNone(compare_sides({"MA1": MA1}, "MA1:step-up", "MA1:step-up")[0])
+
+class Basis(unittest.TestCase):
+    def test_a_versioned_citation_is_spec_else_simulated(self):
+        self.assertEqual(basis_for_hop({"ref": "MCP 2025-11-25"}), {"kind": "spec", "source": "MCP 2025-11-25"})
+        self.assertEqual(basis_for_hop({"ref": None})["kind"], "simulated"); self.assertEqual(basis_for_hop(None)["kind"], "simulated")
+
+if __name__ == "__main__": unittest.main()

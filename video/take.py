@@ -17,7 +17,7 @@ Two cuts (owner, 2026-11-25), both on the Movie reel page (it reads easier than 
 import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import captions, chapters, onscreen_mask, receipt
+import captions, chapters, onscreen_mask, receipt, proof_inputs
 from story_bridge import overlay_script, slide_payload as _slide_payload, hold_bubble, hold_slide as _hold_slide
 
 OPENING_SLIDE = CLOSING_SLIDE = STEPS = SLIDES = None   # filled in main() from the lab's /api/captions (the one shared parser)
@@ -36,6 +36,7 @@ _prof = PROFILES[PROFILE_NAME]
 VW, VH = (int(os.environ.get("VW", 0)) or _prof["viewport"][0]), (int(os.environ.get("VH", 0)) or _prof["viewport"][1])
 SCALE = float(os.environ.get("SCALE", _prof["scale"]))
 SPOTLIGHT = os.environ.get("SPOTLIGHT") != "0"   # the spotlight (owner 2026-11-30, on by default): a caption with a target dims the rest of the page and magnifies the target; SPOTLIGHT=0 records without it
+PROOF = os.environ.get("PROOF") != "0"   # the proof strip along the top (owner 2026-11-30): counts computed from the runs recorded so far; PROOF=0 records without it
 RAIL = os.environ.get("RAIL") != "0"   # the chapter rail (owner 2026-11-29: on by default): one segment per scene along the bottom; RAIL=0 records without it
 CUT = os.environ.get("CUT", "overview")
 if CUT not in ("overview", "detail", "stills"): raise SystemExit(f"take.py: CUT must be overview, detail or stills, not {CUT!r}")
@@ -152,11 +153,13 @@ def main():
         marks = []   # (seconds from the start of the delivered video, label): where each scene begins, for the rail's clock and the chapters file
         # Rule 27: the run answer the page already receives carries the lab's own record of the run (`run.runObservability`). Keep the latest one per scene,
         # only the fields the receipt shows (the server has already masked them); nothing is requested again and nothing is made up.
-        obs_last = {"rec": None}
+        obs_last = {"rec": None, "hops": None}
         def _grab_obs(resp):
             try:
                 if resp.request.method == "POST" and "/api/run/" in resp.url and resp.ok:
-                    ro = ((resp.json() or {}).get("run") or {}).get("runObservability")
+                    run = (resp.json() or {}).get("run") or {}
+                    obs_last["hops"] = [proof_inputs.compact_hop(h) for h in run.get("hops") or [] if isinstance(h, dict)]   # a few fields per hop: never a header, a token or a body
+                    ro = run.get("runObservability")
                     if isinstance(ro, dict) and isinstance(ro.get("rows"), list):
                         obs_last["rec"] = {"source": ro.get("source"), "rows": [{k: r.get(k) for k in ("seq", "at", "atExact", "layer", "origin", "outcome", "message", "label")} for r in ro["rows"] if isinstance(r, dict)]}
             except Exception as e:
@@ -215,8 +218,19 @@ def main():
             return max(0.0, time.monotonic() - clock0 - (clip["first"] + 0.05))
 
         scene_labels = {}; rail_labels = {}
+        def set_proof(uc):
+            """The proof strip along the top: counts over the runs recorded so far, computed by the shared proof.js from their own hop lists (a count it cannot compute is left out, never 0).
+            Nothing before the first scene's run is recorded, so nothing is drawn under the opening slide."""
+            if not PROOF: return
+            done = {k: v for k, v in (result.get("hops") or {}).items() if k in SCENES and SCENES.index(k) <= SCENES.index(uc)}
+            if not done: return page.evaluate("() => window.__cm.proof(null)")
+            counts = page.evaluate("([h, m]) => window.__proof.proofCounts(h, m)", [proof_inputs.proof_hops(done), "mock"])
+            drawn = page.evaluate("c => window.__proof.proofCells(c)", counts)
+            page.evaluate("o => window.__cm.proof(o)", dict(cells=drawn["cells"], tag=drawn["tag"], elapsed=chapters.clock(video_t())))
+
         def set_rail(uc, step, steps):
             """The chapter rail under the bubbles and every slide, at this scene and step (RAIL=1). The clock is the video's own."""
+            set_proof(uc)
             if not RAIL or uc not in rail_labels: return
             page.evaluate("o => window.__cm.rail(o)", dict(scenes=[dict(key=u, label=rail_labels[u]) for u in SCENES], index=SCENES.index(uc), step=step, steps=steps, elapsed=chapters.clock(video_t())))
 
@@ -229,12 +243,16 @@ def main():
             """One numbered caption, drawn by the shared overlay and held for the shared formula. {hops} in the wording is the page
             engine's live fill (Story mode); the video shows the hop lines beside the text instead, so the placeholder is dropped here."""
             st = STEPS[key]
-            caption(st["title"], st["text"].replace(" {hops}", ""), target=target, lines=lines, secs=secs, prefer=prefer)
+            caption(st["title"], st["text"].replace(" {hops}", ""), target=target, lines=lines, secs=secs, prefer=prefer, basis=st.get("basis"))
 
-        def caption(title, text, target=None, lines=None, secs=None, prefer=None, n=None, total=None):
+        def caption(title, text, target=None, lines=None, secs=None, prefer=None, n=None, total=None, basis=None):
             """A caption with wording given here (the per-scene diagram shots), not from captions.md. n/total override the take's own count (the detail cut counts steps within a scene)."""
             count["n"] += 1
-            page.evaluate("o => window.__cm.cap(o)", dict(n=n if n is not None else count["n"], total=total if total is not None else TOTAL, title=title, text=text, target=target, lines=lines, prefer=prefer, spot=bool(SPOTLIGHT and target)))
+            if basis:   # the shared check first: a chip the run cannot back up is not drawn, and the take is not ok (a `proven` chip in a Mock run is refused)
+                bad = page.evaluate("b => window.__proof.basisCheck({basis: b}, {mode: 'mock', hops: []})", basis)
+                if bad: log("basis refused:", bad); result.setdefault("basis_problems", []).extend(bad); basis = None
+                else: result.setdefault("basis_chips", []).append(dict(kind=basis["kind"], source=basis.get("source"), title=title[:60]))
+            page.evaluate("o => window.__cm.cap(o)", dict(n=n if n is not None else count["n"], total=total if total is not None else TOTAL, title=title, text=text, target=target, lines=lines, prefer=prefer, spot=bool(SPOTLIGHT and target), basis=basis))
             snap(f"step-{count['n']:02d}")
             hold_s = secs if secs is not None else hold_bubble(page, text, lines)
             if STILLS and not live["on"]: still(hold_s)   # captured, not waited out
@@ -247,6 +265,7 @@ def main():
             page.evaluate("o => window.__cm.slide(o)", payload)
             snap(name)
             slide_s = _hold_slide(page, payload)   # the shared formula (no slide is held longer than 10 s)
+            if payload.get("style") == "compare": slide_s = max(slide_s, 8.0)   # the shared formula counts only the lead and verdict; the two sides need reading time too (still under the 10 s cap)
             if STILLS and not live["on"]:
                 still(slide_s)
             else:
@@ -278,7 +297,9 @@ def main():
                     return { title: t(q('[data-testid="step-detail"] h3')), status: t(q('[data-testid="sdp-status"]')), narrative: t(q('[data-testid="sdp-narrative"]')), decision: t(q('[data-testid="decision"]')) };
                 }""")
                 head = f"{uc} · {info['title']}" + (f" ({info['status']})" if info["status"] and info["status"].lower() != "done" else "")
-                caption(head, (info["narrative"] if len(info["narrative"]) <= 300 else info["narrative"][:300].rsplit(" ", 1)[0] + "…") or info["title"], target='[data-testid="sdp-narrative"]', prefer="below", n=i, total=len(frames))
+                hop = next((h for h in (result.get("hops") or {}).get(uc, []) if h.get("title") == info["title"] and h.get("source") != "not-run"), None)
+                caption(head, (info["narrative"] if len(info["narrative"]) <= 300 else info["narrative"][:300].rsplit(" ", 1)[0] + "…") or info["title"], target='[data-testid="sdp-narrative"]', prefer="below", n=i, total=len(frames),
+                        basis=proof_inputs.basis_for_hop(hop) if hop else None)   # the chip comes from the hop's own record: its first versioned citation, else simulated (a Mock run proves nothing)
                 # 2. Then the field that matters. Open every collapsed field of the request and response so the values (grant type, scope, tool,
                 #    arguments) are on screen, pick the most telling visible one (the tool and its arguments first, the bare status last) and scroll to it.
                 hot = page.evaluate("""() => {
@@ -318,7 +339,7 @@ def main():
         def run_scene(uc, key, wait_s=25):
             # The prompt picker is a <select> (wtt-select, options wtt-opt-<uc>) since the dropdown
             # replaced the chip wall (2026-11-23): select by value, it fires onSay and resets itself.
-            obs_last["rec"] = None
+            obs_last["rec"] = None; obs_last["hops"] = None
             page.select_option('[data-testid="wtt-select"]', uc)
             # The evidence column (and its count line) lives on the Agent detail tab; the chat tab is the
             # default view, so bring the evidence into view before waiting for the run to start.
@@ -349,6 +370,7 @@ def main():
             log(f"{uc}: evidence={ev!r}")
             result[f"{uc}_evidence"] = ev
             if obs_last["rec"]: result.setdefault("obs", {})[uc] = obs_last["rec"]   # the record of THIS run (a re-run replaces it)
+            if obs_last["hops"]: result.setdefault("hops", {})[uc] = obs_last["hops"]
             # The details the owner asked the video to show (2026-11-25): open every hop of this run so the
             # request/response JSON is on screen, then point the caption at the expanded hop list. The hop
             # labels come from the page, so the bubble names the tools this run actually used.
@@ -403,6 +425,19 @@ def main():
                 show_slide(slide, name=f"slide-{uc.lower()}")   # the intro: title, products used, the value (owner: a clear slide between use cases)
             run_scene(uc, uc.lower())
         if RAIL: page.evaluate("() => window.__cm.rail(null)")   # the closing slide is clean, and so is the frame after it
+        if PROOF: page.evaluate("() => window.__cm.proof(null)")   # the strip is gone before the closing slides (the opening slide has none yet)
+        cs = SLIDES.get("compare")   # an allowed call and a refused call side by side: both resolved from the runs just recorded, and refused (not drawn, take not ok) unless proof.js approves the pair
+        if cs and cs.get("style") == "compare":
+            left, right = proof_inputs.compare_sides(result.get("hops"), cs.get("left_hop"), cs.get("right_hop"))
+            problems = page.evaluate("([l, r]) => window.__proof.compareCheck(l, r)", [left, right])
+            if problems:
+                log("compare slide refused:", problems); result["compare_problems"] = problems
+            else:
+                diff = page.evaluate("([l, r]) => window.__proof.compareDiff(l, r).text", [left, right])
+                if RAIL: page.evaluate("() => window.__cm.rail(null)")
+                marks.append((video_t(), "Compare"))
+                show_slide({**cs, "left": left, "right": right, "diff": diff}, name="compare")
+                result["compare"] = dict(left=left.get("id"), right=right.get("id"), diff=diff)
         rs = SLIDES.get("observability")   # the run receipt (rule 27): what the recorded runs left behind, drawn from their own records
         if rs and rs.get("style") == "receipt":
             a, b, left = receipt.receipt_lines(result.get("obs"))
@@ -424,7 +459,7 @@ def main():
             if leaks != 0: log("WARNING: real values reached the page (or the mask did not load): do not publish this take")
         blemished = [k[:-9] for k, v in result.items() if k.endswith("_evidence") and HEADLESS_REAL and " REAL" in v and "not in this run" in v]
         if blemished: log("WARNING: scenes that still show hops not run after the retries:", blemished); result["blemished"] = blemished
-        result["ok"] = result.get("mask_leaks", 0) == 0 and not blemished   # a take that leaked, or still shows a failed hop, is never ok
+        result["ok"] = result.get("mask_leaks", 0) == 0 and not blemished and not result.get("compare_problems") and not result.get("basis_problems")   # a take that leaked, or still shows a failed hop, is never ok
         result["clip"] = clip_window(clip["first"], clip["last"]); log("clip window (s):", result["clip"])
         video = page.video
         ctx.close()

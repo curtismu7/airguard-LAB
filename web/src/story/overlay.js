@@ -8,6 +8,12 @@
 //   overlay.slide({ ..., style: 'receipt' });   // the run receipt: the lines of both columns become timestamped rows, each with its origin tag (logged / simulated / reply / not logged)
 //   overlay.rail({ scenes:[{ key, label, weight }], index, step, steps, elapsed });   // the chapter rail (the video): one segment per scene, the current one filling; rail() with no scenes removes it
 //   overlay.cap({ ..., spot: true });   // spotlight (opt-in, the video): dim everything but the target and magnify it (spot: a number sets the largest zoom, default 1.7); a caption without spot is unchanged
+//   overlay.slide({ ..., style: 'compare', left: SIDE, right: SIDE, diff });   // an allowed call and a refused call side by side (video idea 4). The overlay does NOT resolve hops: the take
+//     passes records it resolved from the run (proof.js compareCheck refuses a pair that is not allowed-then-refused). SIDE = { outcome, title, request, tool, amount, key, status, decision, reason }, every field
+//     copied from the hop's own record, a missing one is simply not drawn. `decision` names the policy decision; a refused side without one says "refused: no policy decision recorded", never "policy check".
+//     `diff` is the pill between the halves (proof.js compareDiff(left, right).text), shown only if given.
+//   overlay.cap({ ..., basis: { kind: 'proven'|'spec'|'simulated', source } });   // a chip and a source line in the bubble (video idea 5); no basis, no change
+//   overlay.proof({ cells: [{ label, value, note }], tag, elapsed });   // the proof counter (video idea 2): a strip along the TOP (the rail owns the bottom). A cell whose value is not a whole number >= 0 is left out, never drawn as 0; proof(null) removes it
 //   overlay.scrollSlide();  overlay.clear();  overlay.destroy();
 
 export const OVERLAY_Z = 2147483640;   // the Story bar sits above this (OVERLAY_Z + 7)
@@ -26,21 +32,21 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
   .story-bub .of{position:absolute;right:14px;top:10px;font-size:${px(12)};color:var(--muted)}
   .story-tail{position:absolute;width:22px;height:22px;background:var(--surface);border:3px solid var(--accent);transform:rotate(45deg)}
   .story-slide{box-sizing:border-box;position:fixed;z-index:${z + 6};inset:0;display:flex;align-items:center;justify-content:center;background:var(--box-dark);font:17px/1.5 var(--font-primary),sans-serif;padding:24px}
-  .story-slide .card{zoom:${S};box-sizing:border-box;width:min(1100px,calc(94vw / ${S}));max-height:calc(92vh / ${S});overflow-y:auto;background:var(--surface);color:var(--text-body);border:3px solid var(--accent);border-radius:24px;padding:32px 40px;box-shadow:0 24px 60px var(--shadow-ink)}
+  .story-slide .card{zoom:${S};box-sizing:border-box;width:min(1100px,calc(94vw / ${S}));max-height:calc(92vh / ${S});overflow-y:auto;background:color-mix(in srgb,var(--box-dark) 90%,var(--on-box));color:var(--on-box);border:3px solid var(--accent);border-radius:24px;padding:32px 40px;box-shadow:0 24px 60px var(--shadow-ink)}   /* dark card (owner 2026-11-29, VIDEO.md): the slide backdrop is --box-dark, so the card and its text use the on-box pair, never the light surface */
   .story-slide h1{margin:0 0 10px;font-size:32px;font-weight:800;color:var(--on-box)}
-  .story-slide .header{margin:0 0 8px;font-size:22px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--danger-text)}
-  .story-slide .lead{margin:0 0 20px;color:var(--muted);font-size:19px}
+  .story-slide .header{margin:0 0 8px;font-size:22px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:color-mix(in srgb,var(--danger-text) 45%,var(--on-box))}
+  .story-slide .lead{margin:0 0 20px;color:color-mix(in srgb,var(--on-box) 78%,transparent);font-size:19px}
   .story-slide .cols{display:grid;grid-template-columns:1fr 1fr;gap:28px}
   @media (max-width:760px){ .story-slide .cols{grid-template-columns:1fr} }
   .story-slide .card.withimg{width:min(1400px,calc(98vw / ${S}))}
   .story-slide .card.withimg h1{font-size:28px;margin-bottom:6px}.story-slide .card.withimg .lead{margin-bottom:12px}
   .story-slide .split{display:grid;grid-template-columns:1.25fr 1fr;gap:26px;align-items:start;margin-bottom:6px}
   .story-slide .split img{width:100%;border-radius:10px;border:1px solid var(--border);background:var(--surface)}
-  .story-slide .col h2{margin:0 0 8px;font-size:19px;color:var(--status-info)}
-  .story-slide .col.colb h2{color:var(--danger-text)}
+  .story-slide .col h2{margin:0 0 8px;font-size:19px;color:color-mix(in srgb,var(--status-info) 40%,var(--on-box))}
+  .story-slide .col.colb h2{color:color-mix(in srgb,var(--danger-text) 45%,var(--on-box))}
   .story-slide .col ul{margin:0;padding-left:20px}
   .story-slide .col li{margin:7px 0;font-size:18px}
-  .story-slide .verdict{margin:22px 0 0;padding-top:16px;border-top:1px solid var(--border);font-weight:700;color:var(--on-box);font-size:18px}
+  .story-slide .verdict{margin:22px 0 0;padding-top:16px;border-top:1px solid color-mix(in srgb,var(--on-box) 22%,transparent);font-weight:700;color:var(--on-box);font-size:18px}
   .story-slide .card.rcpt{width:min(1500px,calc(96vw / ${S}));background:transparent;border:0;box-shadow:none;padding:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:56px;align-items:center;overflow:visible}
   .story-slide .card.rcpt .rcpt-l h1{font-size:54px;line-height:1.05;margin:0 0 18px}
   .story-slide .card.rcpt .rcpt-l .header{font-size:20px;letter-spacing:.18em;margin:0 0 14px;color:color-mix(in srgb,var(--danger-text) 45%,var(--on-box))}
@@ -72,7 +78,42 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
   .story-rail .seg i{position:absolute;inset:0;background:var(--on-box);transform-origin:left;border-radius:99px}
   .story-rail .lbl{margin-top:${px(6)}}
   .story-rail .lbl span{font-size:${px(12)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.7}
-  .story-rail .lbl span.cur{opacity:1;font-weight:700}`;
+  .story-rail .lbl span.cur{opacity:1;font-weight:700}
+  .story-slide .card.cmp{width:min(1500px,calc(96vw / ${S}));background:transparent;border:0;box-shadow:none;padding:0;overflow:visible;color:var(--on-box)}
+  .story-slide .card.cmp h1{font-size:30px;margin:0 0 4px}
+  .story-slide .card.cmp .lead{margin:0 0 14px;font-size:18px;color:color-mix(in srgb,var(--on-box) 78%,transparent)}
+  .story-slide .card.cmp .verdict{margin:16px 0 0;padding-top:0;border-top:0;text-align:center;font-size:20px}
+  .story-slide .cmp-grid{position:relative;display:grid;grid-template-columns:1fr 1fr;border-radius:18px;overflow:hidden}
+  .story-slide .cmp-side{position:relative;box-sizing:border-box;padding:66px 34px 98px;min-height:430px;color:var(--on-box)}
+  .story-slide .cmp-side.ok{background:color-mix(in srgb,var(--status-ok) 26%,var(--box-dark))}
+  .story-slide .cmp-side.no{background:color-mix(in srgb,var(--danger-text) 30%,var(--box-dark))}
+  .story-slide .cmp-side.na{background:color-mix(in srgb,var(--muted) 22%,var(--box-dark))}
+  .story-slide .cmp-side + .cmp-side{border-left:3px solid var(--on-box)}
+  .story-slide .cmp-side h2{margin:0 0 6px;font-size:32px;line-height:1.15;font-weight:800;color:var(--on-box)}
+  .story-slide .cmp-side h2 + .cmp-box{margin-top:14px}
+  .story-slide .cmp-side .req{margin:0 0 14px;font:14px/1.4 ui-monospace,Menlo,monospace;color:color-mix(in srgb,var(--on-box) 75%,transparent)}
+  .story-slide .cmp-box{border:1px solid color-mix(in srgb,var(--on-box) 22%,transparent);background:color-mix(in srgb,var(--on-box) 8%,transparent);border-radius:12px;padding:14px 18px;font:17px/1.6 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+  .story-slide .cmp-box b{color:color-mix(in srgb,var(--status-warn) 35%,var(--on-box));font-weight:700}
+  .story-slide .cmp-resp{margin-top:18px;padding-left:16px;border-left:4px solid color-mix(in srgb,var(--on-box) 70%,transparent);font:17px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+  .story-slide .cmp-resp small{display:block;margin-bottom:4px;font:800 12px system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:color-mix(in srgb,var(--on-box) 65%,transparent)}
+  .story-slide .cmp-stamp{position:absolute;left:30px;bottom:26px;transform:rotate(-4deg);border:5px solid currentColor;border-radius:10px;padding:2px 18px;font:900 42px/1.15 system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase}
+  .story-slide .cmp-side.ok .cmp-stamp{color:color-mix(in srgb,var(--status-ok) 68%,var(--on-box))}
+  .story-slide .cmp-side.no .cmp-stamp{color:color-mix(in srgb,var(--danger-text) 62%,var(--on-box))}
+  .story-slide .cmp-side.na .cmp-stamp{color:color-mix(in srgb,var(--muted) 40%,var(--on-box))}
+  .story-slide .cmp-pill{position:absolute;left:50%;top:14px;z-index:1;transform:translateX(-50%);background:var(--on-box);color:var(--box-dark);border-radius:99px;padding:8px 20px;font:900 14px system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+  @media (max-width:760px){ .story-slide .cmp-grid{grid-template-columns:1fr} .story-slide .cmp-side + .cmp-side{border-left:0;border-top:3px solid var(--on-box)} .story-slide .cmp-pill{display:none} }
+  .story-bub .basis{margin:${px(10)} 0 0;padding-top:${px(8)};border-top:1px solid var(--border);font-size:${px(13)};line-height:1.4;color:var(--muted)}
+  .story-bub .basis .chip{display:inline-block;margin:0 ${px(8)} 0 0;padding:${px(2)} ${px(9)};border-radius:99px;font:800 ${px(11)} system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--tg);background:color-mix(in srgb,var(--tg) 12%,var(--surface))}
+  .story-bub .basis .chip.proven{--tg:var(--status-ok)}.story-bub .basis .chip.spec{--tg:var(--status-info)}.story-bub .basis .chip.simulated{--tg:var(--status-warn)}
+  .story-proof{box-sizing:border-box;position:fixed;left:0;right:0;top:0;z-index:${z + 5};display:flex;align-items:stretch;background:color-mix(in srgb,var(--box-dark) 95%,transparent);border-bottom:${px(2)} solid color-mix(in srgb,var(--on-box) 25%,transparent);color:var(--on-box);font:${px(13)}/1.2 system-ui,sans-serif;pointer-events:none}
+  .story-proof .cell{flex:1 1 0;min-width:0;padding:${px(7)} ${px(18)};border-left:1px solid color-mix(in srgb,var(--on-box) 18%,transparent)}
+  .story-proof .cell:first-child{border-left:0}
+  .story-proof .l{font-size:${px(11)};font-weight:800;letter-spacing:.1em;text-transform:uppercase;opacity:.7}
+  .story-proof .v{font-size:${px(28)};font-weight:900;line-height:1.1}
+  .story-proof .n{margin-left:${px(8)};font-size:${px(12)};font-weight:400;opacity:.75}
+  .story-proof .tag,.story-proof .t{align-self:center;margin:0 ${px(16)};white-space:nowrap;font-size:${px(12)};font-weight:700;text-transform:uppercase;letter-spacing:.08em}
+  .story-proof .tag{padding:${px(2)} ${px(10)};border-radius:99px;border:1px solid color-mix(in srgb,var(--on-box) 45%,transparent)}
+  .story-proof .t{font-family:ui-monospace,Menlo,monospace;opacity:.85}`;
   const root = () => doc.documentElement;
   const els = [];
   const ensure = () => {
@@ -94,6 +135,7 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
 
   // The run receipt: both columns' lines, "HH:MM:SS[.mmm]  layer  [tag]  message" (what build_obs_slide.py writes), as timestamped rows in time order, each with
   // its origin tag, and a total that counts the tags. Nothing is added: a line that does not parse is kept as a plain row, never dropped or invented.
+  const BASIS_LABEL = { proven: '✓ Proven in this run', spec: 'From the spec', simulated: 'Simulated' };
   const LINE = /^(\d\d:\d\d:\d\d(?:\.\d+)?)\s+(.+?)\s+\[([a-z -]+)\]\s+(.*)$/;
   const TAGS = { logged: ['logged', 'Logged'], simulated: ['simulated', 'Simulated'], response: ['reply', 'Reply'], reply: ['reply', 'Reply'], 'not logged': ['not-logged', 'Not logged'], 'not-logged': ['not-logged', 'Not logged'] };
   function receipt(o) {
@@ -114,12 +156,33 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     tb.append(body, foot); paper.append(tb); return paper;
   }
 
+  // The compare slide (idea 4): two halves, an ALLOWED stamp and a REFUSED stamp. Every value is a field of a hop record the take resolved; a field that is missing is not drawn.
+  function compareSide(sd) {
+    const out = sd.outcome === 'allowed' ? 'ok' : sd.outcome === 'refused' ? 'no' : 'na';
+    const d = el('div', `cmp-side ${out}`);
+    if (sd.title) d.append(el('h2', '', String(sd.title)));
+    if (sd.request) d.append(el('p', 'req', String(sd.request)));
+    const rows = [['tool', sd.tool], ['amount', sd.amount], ['agent key', sd.key]].filter(([, v]) => v !== undefined && v !== null && String(v) !== '');
+    if (rows.length) { const bx = el('div', 'cmp-box'); rows.forEach(([k, v]) => { const ln = el('div'); ln.append(`${k}: `, el('b', '', String(v))); bx.append(ln); }); d.append(bx); }
+    const head = [sd.status, out === 'no' ? (sd.decision ? `refused: ${sd.decision}` : 'refused: no policy decision recorded') : sd.decision].filter((v) => v !== undefined && v !== null && String(v) !== '').join(' · ');
+    if (head || sd.reason) { const rs = el('div', 'cmp-resp'); rs.append(el('small', '', 'Gateway response')); if (head) rs.append(el('div', '', head)); if (sd.reason) rs.append(el('div', '', String(sd.reason))); d.append(rs); }
+    d.append(el('div', 'cmp-stamp', out === 'na' ? String(sd.outcome === undefined || sd.outcome === null ? 'unknown' : sd.outcome) : sd.outcome));
+    return d;
+  }
+  function compare(o) {
+    const g = el('div', 'cmp-grid'); const ok = (v) => v && typeof v === 'object';
+    if (ok(o.left)) g.append(compareSide(o.left)); if (ok(o.right)) g.append(compareSide(o.right));
+    if (typeof o.diff === 'string' && o.diff && g.children.length === 2) g.append(el('div', 'cmp-pill', o.diff));
+    return g;
+  }
+
   function slide(o) {
     lastCap = null; ensure(); wipe();
     const card = el('div', 'card');
-    const cols = o.style === 'receipt' ? receipt(o) : el('div', 'cols');
+    const cols = o.style === 'receipt' ? receipt(o) : o.style === 'compare' ? compare(o) : el('div', 'cols');
     const col = (cls, c) => { const d = el('div', `col ${cls}`); d.append(el('h2', '', c.heading)); const ul = el('ul'); c.lines.forEach((l) => ul.append(el('li', '', l))); d.append(ul); return d; };
-    if (o.style !== 'receipt') cols.append(col('cola', o.colA), col('colb', o.colB));
+    if (o.style !== 'receipt' && o.style !== 'compare') cols.append(col('cola', o.colA), col('colb', o.colB));
+    if (o.style === 'compare') card.classList.add('cmp');
     if (o.header && o.style !== 'receipt') card.append(el('p', 'header', o.header));   // what the demo is (rule 29: every first page has a title)
     if (o.style === 'receipt') {
       card.classList.add('rcpt'); const rl = el('div', 'rcpt-l');
@@ -162,6 +225,22 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     bar.append(now, trk, lbl); root().appendChild(bar); railEl = bar;
   }
 
+  // The proof counter (idea 2): a strip along the top. Values are computed by the take from the run (proof.js proofCounts / proofCells); a cell that is not a whole number >= 0 is left OUT, never
+  // shown as 0 or blank. Not wiped by a caption or a slide's clear; proof() with nothing removes it. The highlight and bubble treat its bottom edge as the top of the viewport (the rail is the bottom).
+  let proofEl = null;
+  function proof(o) {
+    if (proofEl) { proofEl.remove(); proofEl = null; }
+    if (!o || !Array.isArray(o.cells)) return;
+    const cells = o.cells.filter((c) => c && typeof c.label === 'string' && c.label !== '' && Number.isInteger(c.value) && c.value >= 0);
+    if (!cells.length) return;
+    ensure();
+    const bar = el('div', 'story-proof'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Proof counters');
+    cells.forEach((c) => { const d = el('div', 'cell'); const v = el('div', 'v', String(c.value)); if (typeof c.note === 'string' && c.note) v.append(el('span', 'n', c.note)); d.append(el('div', 'l', c.label), v); bar.append(d); });
+    if (typeof o.tag === 'string' && o.tag) bar.append(el('span', 'tag', o.tag));
+    if (typeof o.elapsed === 'string' && o.elapsed) bar.append(el('span', 't', o.elapsed));
+    root().appendChild(bar); proofEl = bar;
+  }
+
   // The highlight and the bubble are measured when drawn; they are measured again when the page scrolls or the window is resized.
   // `follow: false` (the recorded video) draws a caption ONCE and leaves it exactly there: no re-measuring on scroll or resize, no watching the bar. Live Story follows.
   const reflow = () => { if (!follow) return; if (raf !== null || !lastCap) return; raf = (view.requestAnimationFrame || ((f) => view.setTimeout(f, 16)))(() => { raf = null; if (lastCap) draw(lastCap, false); }); };
@@ -178,7 +257,7 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
   const startTick = () => { if (!follow || tick !== null) return; tick = view.setInterval(() => { if (!lastCap) return stopTick(); if (boxKey(lastCap) !== lastKey) draw(lastCap, false); }, 120); };
   function cap(o) { lastCap = o; listen(); draw(o, true); reflow(); startTick(); }
 
-  function zoomTo(t, o, vw, vh) {
+  function zoomTo(t, o, vw, vh, vt = 0) {
     const b = doc.body; if (!b) return;
     const r = t.getBoundingClientRect(); const w = r.right - r.left; const h = r.bottom - r.top; if (!(w > 0 && h > 0)) return;
     const k = Math.min(typeof o.spot === 'number' ? o.spot : 1.7, 0.6 * vw / w, 0.62 * vh / h); if (!(k > 1.05)) return;   // a target that already fills the screen is not zoomed
@@ -187,22 +266,22 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     b.style.transformOrigin = `${(r.left + r.right) / 2 - bo.left}px ${(r.top + r.bottom) / 2 - bo.top}px`; b.style.transform = `scale(${k})`; root().style.overflow = 'hidden';
     const z = t.getBoundingClientRect(); const M = 24; let dx = 0; let dy = 0;   // keep the magnified box on screen
     if (z.right - z.left > vw - 2 * M || z.left < M) dx = M - z.left; else if (z.right > vw - M) dx = vw - M - z.right;
-    if (z.bottom - z.top > vh - 2 * M || z.top < M) dy = M - z.top; else if (z.bottom > vh - M) dy = vh - M - z.bottom;
+    if (z.bottom - z.top > vh - vt - 2 * M || z.top < M + vt) dy = M + vt - z.top; else if (z.bottom > vh - M) dy = vh - M - z.bottom;
     if (dx || dy) b.style.transform = `translate(${dx}px, ${dy}px) scale(${k})`;
   }
 
   function draw(o, scroll) {
     ensure(); wipe();
-    const vw = view.innerWidth || 1200; const vh = (view.innerHeight || 800) - (railEl ? railEl.getBoundingClientRect().height : 0); let W = Math.round(470 * S);   // the chapter rail is the bottom edge: a highlight or bubble never sits under it
+    const vw = view.innerWidth || 1200; const vh = (view.innerHeight || 800) - (railEl ? railEl.getBoundingClientRect().height : 0); let W = Math.round(470 * S); const vt = proofEl ? proofEl.getBoundingClientRect().height : 0;   // the proof strip is the top edge   // the chapter rail is the bottom edge: a highlight or bubble never sits under it
     const GAP = 26; const M = 12;
     const t = resolve(o.target); lastKey = boxKey(o);
     if (scroll && t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });   // instant: a smooth scroll would be measured half way
-    if (o.spot && t) zoomTo(t, o, vw, vh);
+    if (o.spot && t) zoomTo(t, o, vw, vh, vt);
     const r0 = t ? t.getBoundingClientRect() : null;
     // Clamp the highlight to the viewport: a target wider or taller than the screen (a floating panel dragged
     // partly off-screen, a modal that hangs over an edge) drew a red box cut off by the screen, which reads
     // as "the box is too small / off". What stays visible is exactly what is on screen.
-    const r = r0 ? { left: Math.max(r0.left, 0), top: Math.max(r0.top, 0), right: Math.min(r0.right, view.innerWidth || 1200), bottom: Math.min(r0.bottom, vh) } : null;
+    const r = r0 ? { left: Math.max(r0.left, 0), top: Math.max(r0.top, vt), right: Math.min(r0.right, view.innerWidth || 1200), bottom: Math.min(r0.bottom, vh) } : null;
     if (r) {
       const h = el('div', o.spot ? 'story-hl spot' : 'story-hl'); h.style.cssText = `left:${r.left - 5}px;top:${r.top - 5}px;width:${r.right - r.left + 10}px;height:${r.bottom - r.top + 10}px`;
       root().appendChild(h); els.push(h);
@@ -211,13 +290,18 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     const n = el('span', 'n', String(o.n)); const of = el('span', 'of', `${o.n} of ${o.total}`);
     b.append(n, of, el('h3', '', o.title), el('p', '', o.text));
     if (o.lines && o.lines.length) { const ul = el('ul'); o.lines.forEach((l) => ul.append(el('li', '', l))); b.append(ul); }
+    if (o.basis && BASIS_LABEL[o.basis.kind]) {   // idea 5: where the claim comes from
+      const bs = el('div', 'basis'); bs.append(el('span', `chip ${o.basis.kind}`, BASIS_LABEL[o.basis.kind]));
+      if (typeof o.basis.source === 'string' && o.basis.source) bs.append(el('span', 'src', `Source: ${o.basis.source}`));
+      b.append(bs);
+    }
     b.style.visibility = 'hidden'; root().appendChild(b); els.push(b);
     const br = b.getBoundingClientRect(); const H = br.height; if (br.width) W = br.width;   // measured: on a narrow screen the bubble is narrower than 470
     let left; let top; let side = null;
     if (o.place === 'bl') { left = M + 8; top = vh - H - 24; }
     else if (!r) { left = (vw - W) / 2; top = vh - H - 40; }
     else {
-      const fits = { right: r.right + GAP + W + M <= vw, left: r.left - GAP - W >= M, below: r.bottom + GAP + H + M <= vh, above: r.top - GAP - H >= M };
+      const fits = { right: r.right + GAP + W + M <= vw, left: r.left - GAP - W >= M, below: r.bottom + GAP + H + M <= vh, above: r.top - GAP - H >= M + vt };
       const order = o.prefer ? [o.prefer, 'right', 'left', 'below', 'above'] : ['right', 'left', 'below', 'above'];
       side = order.find((s) => fits[s]) || (vw - r.right > r.left ? 'right' : 'left');
       if (side === 'right') { left = r.right + GAP; top = r.top + (r.bottom - r.top) / 2 - H / 2; }
@@ -225,7 +309,7 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
       else if (side === 'below') { left = (r.left + r.right) / 2 - W / 2; top = r.bottom + GAP; }
       else { left = (r.left + r.right) / 2 - W / 2; top = r.top - GAP - H; }
     }
-    left = Math.max(M, Math.min(vw - W - M, left)); top = Math.max(M, Math.min(vh - H - M, top));
+    left = Math.max(M, Math.min(vw - W - M, left)); top = Math.max(M + vt, Math.min(vh - H - M, top));
     // The Story bar sits on top of everything. A bubble that would run under it moves to the nearest place that clears the bar and, if it can, the highlighted
     // target too; with no room it stays (nothing better exists). The bubble's side of its target follows where it ended up, so the tail points at the target,
     // or is left off when the bubble sits on it.
@@ -260,6 +344,6 @@ export function createOverlay({ scale = 1, follow = true, doc = (typeof document
     const c = doc.querySelector('.story-slide .card');
     if (c && c.scrollHeight > c.clientHeight + 4 && c.scrollTo) c.scrollTo({ top: c.scrollHeight - c.clientHeight, behavior: 'smooth' });
   };
-  const destroy = () => { unlisten(); stopTick(); if (ro) { ro.disconnect(); ro = null; watched = null; } clear(); rail(null); const st = doc.getElementById('story-style'); if (st) st.remove(); };
-  return { cap, slide, clear, rail, scrollSlide, destroy };
+  const destroy = () => { unlisten(); stopTick(); if (ro) { ro.disconnect(); ro = null; watched = null; } clear(); rail(null); proof(null); const st = doc.getElementById('story-style'); if (st) st.remove(); };
+  return { cap, slide, clear, rail, proof, scrollSlide, destroy };
 }
