@@ -224,3 +224,21 @@ test('the Real LLM hops carry their own explanation: the vendored catalog text f
     for (const h of calls) { assert.notEqual(h.title, 'llm-call', 'a readable title, not the raw kind'); assert.ok(h.spec?.why, 'an explanation'); assert.doesNotMatch(JSON.stringify([h.title, h.fact, h.spec]), /mock|scripted/i); }
   });
 });
+
+test('a skipped (not-run) Real LLM hop carries its own explanation too, never the catalog\'s "scripted mock" text or a raw kind', async () => {
+  await withLlm(async (url) => {
+    const plan = (await go(url, 'MA2')).hops.find((h) => h.kind === 'llm-plan');
+    assert.equal(plan.verdict, 'skip'); assert.doesNotMatch(JSON.stringify([plan.title, plan.fact, plan.spec]), /mock|scripted/i); assert.ok(plan.spec?.why);
+  }, { normal: 'unauthorized' });
+  await withLlm(async (url) => {
+    const call = (await go(url, 'MA3')).hops.find((h) => h.kind === 'llm-call');
+    assert.equal(call.verdict, 'skip'); assert.notEqual(call.title, 'llm-call'); assert.ok(call.spec?.why);
+  }, { behaviour: 'forbidden' });
+});
+test('llmCall: an oversized answer is not read whole and is not an answer', async () => {
+  const cfg = llmConfig({ MA_LLM_URL: 'https://gw.example/llm/anthropic', MA_LLM_MODEL: MODEL, MA_LLM_KEY: KEY });
+  const huge = async () => new Response('x'.repeat(2_000_000), { status: 200, headers: { 'content-type': 'application/json', 'content-length': '2000000' } });
+  const r = await llmCall(huge, cfg, KEY); assert.notEqual(r.kind, 'answer');
+  const bigBody = async () => new Response(JSON.stringify({ model: 'm', content: [{ type: 'text', text: 'y'.repeat(500_000) }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  assert.notEqual((await llmCall(bigBody, cfg, KEY)).kind, 'answer', 'a body past the cap is cut, cannot parse, and is not an answer');
+});

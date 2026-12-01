@@ -300,7 +300,8 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
   const runEnvelope = ({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome, reply, gatewayTrace, extra = {} }) => ({
         schema: 'meridian-air-run/1', mode: 'live', kind: 'real', useCase: { id: uc.id, track: uc.track, title: uc.title, maturity: uc.maturity, flag: uc.flag }, vertical,
         expectedOutcome: uc.expectedOutcome, real: { level: 'full', tool }, labSimulated: false, computed: false, persona: null, outcome, matchesExpected: null, reply, gatewayTrace,
-        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); const own = h.source === 'real' ? REAL_HOP_TEXT[h.kind] : null; const t = own ? { ...e, ...own } : e; return shortTitle ? { ...t, title: shortTitle } : t; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
+        // REAL_HOP_TEXT applies to a real hop and a skipped (not-run) one of these kinds; a Mock hop keeps the catalog text.
+        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); const own = h.source !== 'mock' ? REAL_HOP_TEXT[h.kind] : null; const t = own ? { ...e, ...own } : e; return shortTitle ? { ...t, title: shortTitle } : t; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
         narration: reply?.text ?? '', ...extra });
 
   // One Real run of a use case the gate let through. session: the workspace's sign-in. Never throws for a refusal by PingOne or the gateway (those

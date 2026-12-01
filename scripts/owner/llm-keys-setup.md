@@ -45,6 +45,10 @@ Wait about **4 minutes** before testing: policy and app changes take that long t
 Tell the agent when the values are in. It runs a rehearsal that makes one normal call and a short loop on the capped key, and pastes the claims table. Expected: MA2 shows an
 `llm-plan` hop and an allowed call; MA3 shows its first call allowed and then a refusal from the gateway (`429`, `tokens_rate_limit_exceeded`).
 
+## Running it twice in a row
+The capped key's limit is per minute. If a rehearsal or a take has just run MA3, the next MA3 run in the same minute starts already limited: the first call is refused and the loop shows no answered call, which does not meet the caption ("answered, then refused"). Wait about a minute between MA3 runs.
+If a misconfiguration switches the leg off (the two keys are the same value, or `MA_LLM_URL` carries credentials or a query), the lab simply runs MA2 and MA3 as before with no LLM call; check the `.env` values first when no `llm-plan` or `llm-call` hop appears.
+
 ## Names (rule 13)
 `lab-meridian-llm-key` and `lab-meridian-llm-limited-key` follow `lab-<system>-<role>-key` with system `meridian` and roles `llm` and `llm-limited`. The naming convention says LLM
 proxy keys "keep provider names"; these are new keys and take the lab grammar instead, so `privilege/NAMING-CONVENTION.md` section 3 and its change log get a line and the

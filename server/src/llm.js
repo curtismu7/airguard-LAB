@@ -12,6 +12,7 @@ export const LLM_KEY_LIMITED_NAME = 'lab-meridian-llm-limited-key';
 export const GATEWAY_LIMIT_CODE = 'tokens_rate_limit_exceeded';
 export const LOOP_MAX = 4;          // the loop is bounded: with an RPM of 2 the third call is the refusal; a key that never limits ends after this many
 const MAX_TOKENS = 32;
+const MAX_BODY_BYTES = 262_144;   // a few tokens come back; anything bigger than this is not an answer to this call
 const PROMPT = 'In one short sentence: which tool would you call to answer "what is the status of flight UA502"?';
 
 export function llmConfig(live = null) {
@@ -45,7 +46,8 @@ export async function llmCall(fetchImpl, cfg, key, { timeoutMs = 60_000 } = {}) 
       body: JSON.stringify({ model: cfg.model, max_tokens: MAX_TOKENS, messages: [{ role: 'user', content: PROMPT }] }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    text = await res.text();
+    if (Number(res.headers.get('content-length')) > MAX_BODY_BYTES) return { kind: 'other', status: res.status, code: null, empty: res.status === 200 };   // never read an oversized answer whole
+    text = (await res.text()).slice(0, MAX_BODY_BYTES);
   } catch (e) { return { kind: 'none', error: `${String(e?.name ?? 'Error').slice(0, 40)}${e?.cause?.code ? ` (${String(e.cause.code).slice(0, 40)})` : ''}` }; }   // never e.message: an invalid-header error echoes the Authorization value
   if (res.status === 200) {
     let j = null; try { j = JSON.parse(text); } catch { /* not JSON */ }
