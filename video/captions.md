@@ -15,20 +15,18 @@ AirGuard Airlines: agents on a trust plane
 Agents act on their own. Who watches them?
 
 ## Lead
-Give every agent the keys, or put a trust plane between the agent and everything it touches. This lab is the trust plane — simulated here, one button away from your own tenant.
+Give every agent the keys, or put a trust plane in between: this lab, simulated here.
 
 ## Column A: The obvious way
-- Each agent holds real credentials
-- Keys copied into code, config and laptops
-- Nothing in the middle decides or records
+- Agents hold real credentials
+- Nothing decides or records
 
 ## Column B: This demo: a trust plane
-- The agent proves who it is, every call
-- The gateway checks, injects, screens
-- Approvals, evidence and audit come free
+- Every call proves who it is
+- The gateway checks; audit comes free
 
 ## Verdict
-This cut is a sample: the simulated rehearsal, every hop produced by the demo's mock engine.
+A sample: every hop comes from the demo's mock engine.
 
 ---
 
@@ -60,21 +58,21 @@ This cut is a sample: the simulated rehearsal, every hop produced by the demo's 
 MA1 · The passenger books — MCP through one front door
 
 ## Lead
-Every tool the agent can reach sits behind one address — the Privilege gateway — and security is enforced before any tool is reachable.
+All tools sit behind one address, the Privilege gateway, with security enforced first.
 
 ## Column A: Products used
-- PingOne SSO (OAuth 2.1 + PKCE, RFC 8693 exchange)
-- Ping Gateway (the single MCP front door)
-- PingOne Authorize (the permit decision)
-- PingOne Privilege (agent registry and key grant)
+- PingOne SSO
+- Ping Gateway (the front door)
+- PingOne Authorize
+- PingOne Privilege
 
 ## Column B: The value
-- Integration effort drops to near zero: one address, not one per tool
-- The tool list is filtered to what this caller may use
-- Every hop is decided and recorded in the same place
+- One address, not one per tool
+- Tool list filtered to this caller
+- Every hop decided and recorded
 
 ## Verdict
-One front door, every call authorized, nothing reachable that was not permitted.
+One front door; nothing reachable that was not permitted.
 
 ---
 
@@ -84,20 +82,19 @@ One front door, every call authorized, nothing reachable that was not permitted.
 MA2 · The copilot picks a brain — LLM routing and virtual keys
 
 ## Lead
-A copilot should not get frontier-model pricing for summarizing weather. Model choice becomes a policy decision, and provider keys never live in an app.
+Model choice becomes a policy decision, and provider keys never live in an app.
 
 ## Column A: Products used
-- PingOne SSO (identity for every hop)
-- Ping Gateway (LLM routing and key brokering)
-- PingOne Privilege (per-key model limits)
+- PingOne SSO
+- Ping Gateway (LLM routing)
+- PingOne Privilege (model limits)
 
 ## Column B: The value
-- Cost becomes a policy: the right model for the right task
-- No OpenAI or Anthropic key in any app, config or laptop
-- Key theft from a laptop stops being an incident class
+- The right model for the right task
+- No provider key in any app or laptop
 
 ## Verdict
-Routing turns spend into policy; virtual keys turn theft into a non-event.
+Routing turns spend into policy; virtual keys make theft a non-event.
 
 ---
 
@@ -107,20 +104,19 @@ Routing turns spend into policy; virtual keys turn theft into a non-event.
 MA3 · The CFO sleeps at night — budgets and rate limits
 
 ## Lead
-Batch jobs run unattended — the step where a runaway agent would burn six figures overnight. Rate limits stop it in seconds.
+A runaway batch job could burn six figures overnight. Rate limits stop it in seconds.
 
 ## Column A: Products used
-- PingOne SSO (which agent is asking)
-- Ping Gateway (rate limits and budget enforcement)
-- PingOne Privilege (per-key budgets and limits)
+- PingOne SSO
+- Ping Gateway (limits, budgets)
+- PingOne Privilege (per-key budgets)
 
 ## Column B: The value
-- Budgets are per agent key, like corporate cards — set by finance, not engineers
-- A runaway loop is refused in seconds, not discovered on an invoice
-- The refusal names its reason: limit reached, on the record
+- Budgets per agent key, set by finance
+- A runaway loop is refused, reason on record
 
 ## Verdict
-Spend without a ceiling becomes impossible; a runaway agent dies mid-loop.
+A runaway agent dies mid-loop; spend has a ceiling.
 
 ---
 
@@ -130,20 +126,20 @@ Spend without a ceiling becomes impossible; a runaway agent dies mid-loop.
 MA4 · A partner agent from AWS — A2A across the trust boundary
 
 ## Lead
-The caller is a partner's agent hosted in Amazon Bedrock AgentCore — outside the network entirely — and it still cannot do anything without a registered identity.
+A partner's agent from Amazon Bedrock AgentCore, outside the network, still needs a registered identity.
 
 ## Column A: Products used
-- PingOne SSO (federated identity across the boundary)
-- Ping Gateway (delegation chain checked per hop)
-- PingOne Privilege (the partner's agent registered)
+- PingOne SSO
+- Ping Gateway
+- PingOne Privilege
 
 ## Column B: The value
-- Partners get delegated access, never copied credentials
-- Who is acting, on whose behalf: presented and checked on every hop
-- An uncredentialed hop is refused by policy — the negative case sells hardest
+- Delegated access, never copied credentials
+- Who acts, and for whom, is checked every hop
+- An uncredentialed hop is refused
 
 ## Verdict
-Trust crosses the boundary as identity, not as a shared secret.
+Trust crosses the boundary as identity, not a shared secret.
 
 ---
 
@@ -153,19 +149,19 @@ Trust crosses the boundary as identity, not as a shared secret.
 MA5 · Every agent has a badge — the Agent Registry
 
 ## Lead
-The customer's agent HR system: every agent has a named owner and custodian before it ever runs.
+Every agent has a named owner and custodian before it ever runs.
 
 ## Column A: Products used
-- PingOne SSO (the human custodian's identity)
-- PingOne Privilege (the Agent Registry, write-only keys)
+- PingOne SSO (the custodian)
+- PingOne Privilege (the Agent Registry)
 
 ## Column B: The value
-- Named owner and custodian for every agent, before it runs
-- Keys are write-only — even the admin cannot read one back
-- "What did agent-7 do at 9:31?" answers in one query
+- A named owner for every agent
+- Keys are write-only, even to admins
+- "What did agent-7 do at 9:31?" is one query
 
 ## Verdict
-An agent without a badge does nothing; an agent with one is accountable.
+No badge, no action; with one, it is accountable.
 
 ---
 
@@ -175,21 +171,21 @@ An agent without a badge does nothing; an agent with one is accountable.
 MA6 · The $4,000 refund — CIBA with PingID approval
 
 ## Lead
-The agent proposed a $4,120 refund on its own. Policy puts a human in the loop by value, not by code.
+A $4,120 refund proposed by the agent: policy puts a human in the loop by value.
 
 ## Column A: Products used
-- PingOne SSO (CIBA: the backchannel request)
-- Ping Gateway (holds the run until approval)
-- PingOne Authorize (the by-value policy)
-- PingID (the manager's approval, on their phone)
+- PingOne SSO
+- Ping Gateway
+- PingOne Authorize
+- PingID
 
 ## Column B: The value
-- Human approval by amount, wired in policy — not in the agent's code
-- The same PingID the customer runs for workforce sign-in guards agent actions
-- No browser, no redirect URI, nothing for the agent to host
+- Approval by amount, set in policy
+- The same PingID as workforce sign-in
+- No browser, no redirect URI
 
 ## Verdict
-The money moves only when a person says so — and the decision is on the record.
+Money moves only when a person says so.
 
 ---
 
@@ -199,20 +195,20 @@ The money moves only when a person says so — and the decision is on the record
 MA7 · The attack — AI Guard blocks prompt injection
 
 ## Lead
-This input is a real attack someone pasted into a real airline chat. Inspection happens before the model ever sees the payload.
+A real attack pasted into a real airline chat, inspected before the model sees it.
 
 ## Column A: Products used
-- PingOne SSO (who is really sending this)
-- Ping Gateway (inline AI Guard inspection)
-- Ping AI Guard (injection and jailbreak detectors)
+- PingOne SSO
+- Ping Gateway
+- Ping AI Guard
 
 ## Column B: The value
-- The customer's prompts, data and money are never exposed to the payload
-- Fail-closed: an unavailable detector blocks, it never passes through
-- The refusal names the detector and the reason, not a leaked itinerary
+- Prompts, data and money never see the payload
+- Fail-closed: an unavailable detector blocks
+- The refusal names the detector and reason
 
 ## Verdict
-The attack is stopped before the model — and the proof is on the record.
+Stopped before the model, with proof on the record.
 
 ---
 
@@ -222,20 +218,19 @@ The attack is stopped before the model — and the proof is on the record.
 MA8 · Gold data stays gold — fine-grained authorization
 
 ## Lead
-One policy engine answers for every call — the customer stops re-implementing entitlements in every service.
+One policy engine answers for every call, so entitlements are not rebuilt in every service.
 
 ## Column A: Products used
-- PingOne SSO (the member's entitlements)
-- Ping Gateway (enforcement on the response)
-- PingOne Authorize (fine-grained, attribute-based policy)
+- PingOne SSO
+- Ping Gateway
+- PingOne Authorize
 
 ## Column B: The value
-- Entitlements live in one policy, not re-coded in every service
-- Deny is not the only tool: redaction lets partners see enough to be useful and nothing that leaks
-- The response left the gateway already withheld
+- Entitlements live in one policy
+- Redaction shows partners enough to be useful and nothing that leaks
 
 ## Verdict
-Gold data stays gold — for everyone, in every service, by one policy.
+Gold data stays gold, by one policy.
 
 ---
 
@@ -248,13 +243,13 @@ MA9 · Govern and audit — the whole landscape
 "Prove your AI is safe" stops being an essay and becomes a query.
 
 ## Column A: Products used
-- Ping Gateway (every verdict, emitted in real time)
-- PingOne Privilege (the governance view over it)
+- Ping Gateway
+- PingOne Privilege
 
 ## Column B: The value
-- Every verdict the gateway made this morning is already in the SIEM
-- Evidence is a byproduct of enforcement, not a project
-- MITRE ATLAS, OWASP LLM and NIST AI RMF mappings attached at emit time
+- Every verdict is already in the SIEM
+- Evidence is a byproduct of enforcement
+- MITRE ATLAS, OWASP LLM and NIST AI RMF mappings attached
 
 ## Verdict
 The whole landscape, answerable from one record.
@@ -267,20 +262,20 @@ The whole landscape, answerable from one record.
 MA10 · Keys never touch the agents — the credential broker
 
 ## Lead
-The pipeline agent needs an AWS credential to do its job — and the design guarantee is that it will never hold one.
+The pipeline agent needs an AWS credential, and by design it never holds one.
 
 ## Column A: Products used
-- PingOne SSO (the workload's identity)
-- Ping Gateway (the brokered fetch, TTL-bounded)
-- PingOne Privilege (secret stores, JIT injection, rotation)
+- PingOne SSO
+- Ping Gateway
+- PingOne Privilege
 
 ## Column B: The value
-- JIT injection: the credential arrives TTL-brokered, never to the agent
-- Rotation and access log are configured on one page
-- Agents that never hold secrets cannot leak them — the stolen-credential class disappears by construction
+- JIT injection: TTL-brokered, never to the agent
+- Rotation and access log on one page
+- Agents without secrets cannot leak them
 
 ## Verdict
-The agent does the work; the secret never becomes the agent's to lose.
+The secret is never the agent's to lose.
 
 ---
 
@@ -290,20 +285,20 @@ The agent does the work; the secret never becomes the agent's to lose.
 MA11 · The auditor asks Elasticsearch — evidence by marker
 
 ## Lead
-The customer's question is always "can you prove it?" — this scene answers with their own Elasticsearch cluster, not a slide.
+The auditor asks "can you prove it?" This scene answers from the customer's own Elasticsearch.
 
 ## Column A: Products used
-- Ping Gateway (the audit trail, marked per run)
-- PingOne Privilege (the decision record)
-- Elasticsearch (the customer's own SIEM)
+- Ping Gateway
+- PingOne Privilege
+- Elasticsearch
 
 ## Column B: The value
-- The audit entry carries all four fields the requirement names: user, agent identity, tool, policy decision
-- Matched to this exact call by marker, not by guesswork
-- Evidence lands in the tool the auditor already uses
+- The entry has user, agent, tool and policy decision
+- Matched to this exact call by marker
+- Evidence lands in the auditor's own tool
 
 ## Verdict
-Proof, by marker, in the customer's own stack.
+Proof, by marker, in the customer's stack.
 
 ---
 
@@ -606,10 +601,10 @@ The gateway, answering two calls
 An allowed call and a refused call
 
 ## Lead
-Both sides are the gateway's own check, from two runs of this lab (MA1 and MA3). They are two different calls, so this shows two outcomes side by side, not one request with a single field changed.
+The gateway's own check from two runs, MA1 and MA3: two different calls, not one request with a field changed.
 
 ## Verdict
-Mock runs: both outcomes are simulated by the demo's engine. The refusal names a reason; where the record holds no policy decision, the slide says so.
+Mock runs: both outcomes are simulated. The refusal names a reason; where the record holds none, the slide says so.
 
 ---
 
@@ -625,16 +620,16 @@ Before we close
 What this run left behind
 
 ## Lead
-The lab's own record of the runs you just watched: one row per decision, with the time the lab recorded it.
+The lab's own record of the runs you just watched.
 
 ## Column A: A permitted run
-- Filled in by the recording from the run's own record
+- Filled in from the run's record
 
 ## Column B: A refused run
-- Filled in by the recording from the run's own record
+- Filled in from the run's record
 
 ## Verdict
-Mock run: every row is a stand-in the demo's engine computed, tagged simulated. A layer the lab cannot see is shown as not logged. Ids and tokens are masked; times are when the lab recorded the run, UTC.
+Mock run: every row is a simulated stand-in; a layer the lab cannot see shows as not logged. Ids and tokens are masked; times are UTC.
 
 ---
 
@@ -644,20 +639,18 @@ Mock run: every row is a stand-in the demo's engine computed, tagged simulated. 
 One trust plane for everything an agent does
 
 ## Lead
-Sign-in, screening, approval, identity, proof — the same control plane, the same record, for every agent and every tool.
+Sign-in, screening, approval, identity, proof: one plane, one record.
 
 ## Column A: What the run showed
-- Every hop labelled and on screen
-- A refusal with a reason, not a leak
-- Identity, approval and evidence from one place
+- Every hop labelled, on screen
+- A refusal with a reason
 
 ## Column B: Where this goes next
-- Every scene in this cut gates Real in this lab
-- Real mode signs in as you, against your tenant
-- The same hops, the same decisions, live
+- Real mode signs in as you
+- Same hops, same decisions, live
 
 ## Verdict
-This cut is the simulated rehearsal. The live cut runs the identical chain against a real tenant.
+This cut is simulated; the live cut runs the same chain on a real tenant.
 
 ---
 
@@ -670,20 +663,18 @@ AirGuard Airlines: agents on a trust plane
 Agents act on their own. Who watches them?
 
 ## Lead
-Give every agent the keys, or put a trust plane between the agent and everything it touches. This lab is the trust plane, running against a live tenant.
+Give every agent the keys, or put a trust plane in between: this lab, on a live tenant.
 
 ## Column A: The obvious way
-- Each agent holds real credentials
-- Keys copied into code, config and laptops
-- Nothing in the middle decides or records
+- Agents hold real credentials
+- Nothing decides or records
 
 ## Column B: This demo: a trust plane
-- The agent proves who it is, every call
-- The gateway checks, injects, screens
-- Approvals, evidence and audit come free
+- Every call proves who it is
+- The gateway checks; audit comes free
 
 ## Verdict
-This cut is a real run: the sign-in, the tokens and the gateway's answers come from a live tenant.
+A real run: sign-in, tokens and the gateway's answers come from a live tenant.
 
 ---
 
@@ -727,10 +718,10 @@ The gateway, answering two calls
 An allowed call and a refused call
 
 ## Lead
-Both sides are the gateway's own check, from two runs of this lab (MA1 and MA3). They are two different calls, so this shows two outcomes side by side, not one request with a single field changed.
+The gateway's own check from two runs, MA1 and MA3: two different calls, not one request with a field changed.
 
 ## Verdict
-Real runs: both sides are the gateway's own answers from live runs. The refusal names a reason; where the record holds no policy decision, the slide says so.
+Real runs: both sides are the gateway's own answers. The refusal names a reason; where the record holds none, the slide says so.
 
 ---
 
@@ -746,16 +737,16 @@ Before we close
 What this run left behind
 
 ## Lead
-The lab's own record of the runs you just watched: one row per decision, with the time the lab recorded it.
+The lab's own record of the runs you just watched.
 
 ## Column A: A permitted run
-- Filled in by the recording from the run's own record
+- Filled in from the run's record
 
 ## Column B: A refused run
-- Filled in by the recording from the run's own record
+- Filled in from the run's record
 
 ## Verdict
-Real run: each row is a reply the lab received from the tenant or the gateway. This lab reads no product logs, so no row is read from a log; a layer it cannot see is shown as not logged. Ids and tokens are masked; times are when the lab recorded the run, UTC.
+Real run: each row is a reply the lab received; it reads no product logs, so unseen layers show as not logged. Ids and tokens are masked; times are UTC.
 
 ---
 
@@ -765,18 +756,18 @@ Real run: each row is a reply the lab received from the tenant or the gateway. T
 One trust plane for everything an agent does
 
 ## Lead
-Sign-in, identity, credentials and the gateway's decision: the same control plane, the same record, for every agent and every tool.
+Sign-in, identity, credentials and the gateway's decision: one plane, one record.
 
 ## Column A: What the run showed
-- Every hop labelled and on screen
-- Each decision the gateway returned, as the lab received it
+- Every hop labelled, on screen
+- Each decision as the lab received it
 
 ## Column B: Where this goes next
-- Real mode signs in as you, against your tenant
-- The same hops, the same decisions, live
+- Real mode signs in as you
+- Same hops, same decisions, live
 
 ## Verdict
-This cut is a real run: the sign-in, the tokens and the gateway's answers came from a live tenant.
+This cut is a real run: sign-in, tokens and the gateway's answers came from a live tenant.
 
 ---
 

@@ -105,9 +105,9 @@ class RealRecipe(unittest.TestCase):
         for name in lengths.RECIPES:
             for uc in lengths.scenes_for(name, True): self.assertIn(uc, claims.CLAIMS)
     def test_the_real_sign_in_wait_is_not_counted_against_the_target(self):
-        ok, msg, t = lengths.check_duration("short", 80 + 25, 25, True)
-        self.assertTrue(ok, msg); self.assertEqual(t, 80)   # two scenes at the fastest shared speed: 80 s (the Mock short stays 90 s for three scenes)
-        self.assertEqual(lengths.target_for("short", False), 90)
+        ok, msg, t = lengths.check_duration("short", 125 + 25, 25, True)
+        self.assertTrue(ok, msg); self.assertEqual(t, 125)   # two scenes at the fastest shared speed, slides held their reading time: 125 s (the Mock short is 155 s for three scenes, predicted by a rehearsal)
+        self.assertEqual(lengths.target_for("short", False), 155)
 
 if __name__ == "__main__":
     unittest.main()

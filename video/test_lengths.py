@@ -34,11 +34,11 @@ class Recipes(unittest.TestCase):
 
 class Duration(unittest.TestCase):
     def test_within_ten_percent_passes_and_just_outside_fails(self):
-        self.assertTrue(check_duration("short", 90, 0, False)[0]); self.assertTrue(check_duration("short", 99, 0, False)[0]); self.assertTrue(check_duration("short", 81, 0, False)[0])
-        self.assertFalse(check_duration("short", 99.5, 0, False)[0]); self.assertFalse(check_duration("short", 80.5, 0, False)[0])
+        self.assertTrue(check_duration("short", 155, 0, False)[0]); self.assertTrue(check_duration("short", 170, 0, False)[0]); self.assertTrue(check_duration("short", 140, 0, False)[0])
+        self.assertFalse(check_duration("short", 171, 0, False)[0]); self.assertFalse(check_duration("short", 139, 0, False)[0])
         self.assertFalse(check_duration("medium", 200, 0, False)[0]); self.assertTrue(check_duration("medium", 300, 0, False)[0])
     def test_waiting_for_the_lab_is_not_counted_against_the_target(self):
-        self.assertFalse(check_duration("short", 120, 0, True)[0]); self.assertTrue(check_duration("short", 110, 30, True)[0])   # the Real short target is 80 s (two scenes)
+        self.assertFalse(check_duration("short", 150, 0, True)[0]); self.assertTrue(check_duration("short", 150, 30, True)[0])   # the Real short target is 125 s (two scenes, readable holds)
         self.assertEqual(net_seconds(100, 130), 0.0)   # never negative
     def test_full_is_gated_only_for_a_real_take(self):
         self.assertIsNone(target_for("full", False)); self.assertEqual(target_for("full", True), 690)
