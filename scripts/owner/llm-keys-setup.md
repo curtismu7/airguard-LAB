@@ -1,0 +1,55 @@
+# Owner checklist: two Privilege LLM keys for MA2 and MA3 in Real
+
+Real MA2 ("the copilot picks a brain") and Real MA3 ("the CFO sleeps at night") call the Privilege AI gateway's LLM route with a virtual key. MA2 uses a normal key and shows
+an `llm-plan` hop. MA3 uses a second key whose limit is deliberately low, sends a short loop, and shows the gateway's own refusal (`429 tokens_rate_limit_exceeded`, with a
+`retry-after` header). This is console work: agents do not create keys, enter a provider key or copy a key value (spec: `docs/specs/2026-12-01-real-refusals.md`).
+
+**Nothing here touches a shared policy or another lab's key.** Do not raise or exhaust the limits on the A2A lab's keys; the MA3 limit lives on its own key.
+
+## Before you start
+- The PingOne Privilege desktop app is open, signed in (PingID tap done), and `AgentState` reads `connected`. MFA stays on.
+- You have the **real Anthropic API key** at hand (the console requires it to create an `llm` key; Privilege injects it server-side, the agent never sees it). Type it into the
+  console only. Never into a chat, a file or a command.
+- The route `llm/anthropic` already exists in the tenant (the A2A lab uses it). Check it in the console before you start; if it is missing, stop and tell the agent.
+- Decide the model: one Claude model your provider key can call (cheapest is fine; MA2 and MA3 send a few tokens). Write its exact string down: the lab needs it in `MA_LLM_MODEL`.
+
+## Key 1: `lab-meridian-llm-key` (MA2, normal limits)
+Agent Privilege, Agent Registry, Add Agent.
+1. **Identity and Access:** name `lab-meridian-llm-key` (permanent: a rename is delete and recreate, and the key value changes). Custodian: yourself. Expiry: pick a date and
+   put it in your calendar. Scopes: **`llm` only**.
+2. **Gateway and Apps:** provider **anthropic**, ONE allowed model (the one you chose), the real provider key, RPM **30**, TPM generous (for example 20000), no budget or a
+   large one.
+3. **Runtime Protection:** the same guardrail as your other lab keys (or leave the default).
+4. **Review and Create:** the key is shown ONCE. Copy it straight into the lab's `.env` as `MA_LLM_KEY=` (see "Putting the values in" below).
+
+## Key 2: `lab-meridian-llm-limited-key` (MA3, the capped key)
+Same steps, with these differences only:
+- name `lab-meridian-llm-limited-key`
+- RPM **2** (the demo limit; if the console also asks for a TPM or budget, leave them generous so the RPM is what refuses)
+- the same provider, the same ONE model, the same provider key.
+Copy its value into the lab's `.env` as `MA_LLM_KEY_LIMITED=`.
+
+Wait about **4 minutes** before testing: policy and app changes take that long to reach the gateway (a brand-new key is usually picked up at once).
+
+## Putting the values in (never printed, never committed)
+1. Add these lines to the lab's own `.env` (beside `docker-compose.yml`, mode 600; never `~/Documents`). Use an editor, not `echo` in a shared terminal:
+   - `MA_LLM_URL=` the gateway base URL ending in `/llm/anthropic` (the same host the A2A lab's `ANTHROPIC_BASE_URL` uses)
+   - `MA_LLM_MODEL=` the model string you chose
+   - `MA_LLM_KEY=` and `MA_LLM_KEY_LIMITED=` from the two keys
+2. Paste each key once: a doubled key is refused as `invalid virtual key`.
+3. Save them in Bitwarden (global rule 14), values read from the `.env` at run time, never printed:
+   `export BW_SESSION=$(bw unlock --raw)` then `bash ~/Development/bw-meridian-air-llm-keys.sh --dry-run`, then without `--dry-run`.
+   Items: `Meridian Air LAB - LLM key lab-meridian-llm-key (<your user>)` and `Meridian Air LAB - LLM key lab-meridian-llm-limited-key (<your user>)`.
+
+## Check it (read-only for the lab; one cheap call each)
+Tell the agent when the values are in. It runs a rehearsal that makes one normal call and a short loop on the capped key, and pastes the claims table. Expected: MA2 shows an
+`llm-plan` hop and an allowed call; MA3 shows its first call allowed and then a refusal from the gateway (`429`, `tokens_rate_limit_exceeded`).
+
+## Names (rule 13)
+`lab-meridian-llm-key` and `lab-meridian-llm-limited-key` follow `lab-<system>-<role>-key` with system `meridian` and roles `llm` and `llm-limited`. The naming convention says LLM
+proxy keys "keep provider names"; these are new keys and take the lab grammar instead, so `privilege/NAMING-CONVENTION.md` section 3 and its change log get a line and the
+`tag-map-key-llm` family gains the two keys, in an AI-DEMO2 PR, once the keys exist.
+
+## Rollback
+Revoke a key (`Revoked: true`) to stop it: that is the only non-destructive kill. Deleting an `llm` key means you must have the provider key in hand to recreate it. Snapshot
+the key's Spec to a mode-600 file before any delete. Clear `MA_LLM_*` from the `.env` and the lab falls back to Mock for MA2 and MA3 with its plain reason.
