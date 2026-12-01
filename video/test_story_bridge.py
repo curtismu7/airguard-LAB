@@ -53,7 +53,26 @@ class Holds(unittest.TestCase):
         got = json.loads(node(code))
         self.assertEqual(got["bubble"], [5.0, 5.0, 5.2, 8.2, 20.2])
         self.assertEqual(got["quirk"], [6.1, 8.8])
-        self.assertEqual(got["slide"], [6.0, 6.25, 8.25, 10.0, 10.0])
+        self.assertEqual(got["slide"], [6.0, 6.25, 8.25, 13.25, 15.0])   # the slide ceiling went from 10 s to 15 s on 2026-11-30 (owner: readable holds)
+
+class ReadingFloor(unittest.TestCase):
+    @unittest.skipUnless(HAVE_NODE, "node not available")
+    def test_the_floor_is_the_words_at_220_per_minute_and_unreadable_lists_what_cannot_be_read(self):
+        hold = story_bridge.classic("hold.js")
+        code = hold + """
+        const w = (n) => Array.from({ length: n }, (_, i) => 'w' + i).join(' ');
+        const slide = (n) => ({ lead: w(n), colA: { lines: [] }, colB: { lines: [] }, verdict: 'v' });
+        console.log(JSON.stringify({
+          floor: [0, 40, 110].map((n) => readFloorSecs(n)),
+          slideWords: slideWords(slide(40)), bubbleWords: bubbleWords('a b', ['c d']),
+          faster: holdMs(8.2, 'faster', readFloorSecs(40)),
+          bad: unreadable({ slides: { ok: slide(40), long: slide(90) }, steps: {} }).map((x) => x.key),
+        }));"""
+        got = json.loads(node(code))
+        self.assertEqual(got["floor"], [0, 40 * 60 / 220, 30.0])
+        self.assertEqual((got["slideWords"], got["bubbleWords"]), (41, 3))   # the lead + the verdict; text + lines with the video's no-space quirk
+        self.assertEqual(got["faster"], round(40 * 60 / 220 * 1000))
+        self.assertEqual(got["bad"], ["long"])
 
 class Payload(unittest.TestCase):
     CFG = {"image": None, "wide": False, "title": "T", "lead": "L", "col_a_heading": "A", "col_a_lines": ["a1"], "col_b_heading": "B", "col_b_lines": ["b1", "b2"], "verdict": "V"}

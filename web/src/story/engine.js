@@ -22,7 +22,7 @@
 //         nothing running = the viewer's: press Send) and accept a result the page already shows when the viewer sent the question early
 //           runStarted (optional, recommended): true when a run began since mark(), so Play never sends a question the viewer already sent
 
-import { bubbleHold, slideHold, holdMs, speedFactor, SPEED_NAMES } from './hold.js';
+import { bubbleHold, slideHold, holdMs, speedFactor, SPEED_NAMES, slideWords, bubbleWords, readFloorSecs } from './hold.js';
 
 export const WAIT_TIMEOUT_MS = 180000;
 export const FRAME_TIMEOUT_MS = 2500;
@@ -50,7 +50,7 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
     speed: SPEED_NAMES.includes(read(SPEED_KEY)) ? read(SPEED_KEY) : 'normal', message: '', warnings: [], isPrompt: false, promptKind: null, waitingOn: null, stalledAt: -1 };
   const subs = new Set();
   let gen = 0; let shown = []; let marker = null; let current = null;
-  let holdTimer = null; let scrollTimer = null; let holdEndsAt = 0; let holdRemaining = 0; let holdAction = null; let holdSlide = false; let curSecs = 0;
+  let holdTimer = null; let scrollTimer = null; let holdEndsAt = 0; let holdRemaining = 0; let holdAction = null; let holdSlide = false; let curSecs = 0; let curFloor = 0;
   let passed = new Set();   // steps the story has moved past: a prompt in here was already asked, so Play never sends it again
 
   const mode = () => (host.mode() === 'mock' ? 'mock' : 'real');
@@ -150,7 +150,7 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
     st.kind = s.type; st.n = shown.slice(0, st.pos + 1).filter((i) => isBubble(steps[i])).length; st.total = shown.filter((i) => isBubble(steps[i])).length + remainingAfter(shown[shown.length - 1]);
     if (s.type === 'slide') {
       overlay.slide({ ...cap, image: cap.image && host.assetUrl ? host.assetUrl(cap.image) : null });
-      curSecs = slideHold(cap);
+      curSecs = slideHold(cap); curFloor = readFloorSecs(slideWords(cap));
     } else {
       const values = s.live ? (() => { try { return s.live() || {}; } catch { return {}; } })() : {};
       const title = fillLive(cap.title, values); const text = fillLive(cap.text, values);
@@ -158,10 +158,10 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
       let lines;
       if (s.lines) { try { lines = (s.lines(values) || []).filter(Boolean); } catch { warn(`"${s.key}": its fact lines could not be read from the page`); lines = []; } }
       overlay.cap({ n: st.n, total: st.total, title: title.text, text: text.text, target: () => targetOf(s), lines, prefer: s.prefer, place: s.place });
-      curSecs = bubbleHold(text.text, lines || [], s.fixedSecs ?? null);
+      curSecs = bubbleHold(text.text, lines || [], s.fixedSecs ?? null); curFloor = s.fixedSecs == null ? readFloorSecs(bubbleWords(text.text, lines || [])) : 0;
     }
     emit();
-    prepareHold(s, curSecs);
+    prepareHold(s, curSecs, curFloor);
     if (st.playing && !st.paused) startHold();
     return undefined;
   }
@@ -179,9 +179,9 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
 
   // ---- Play for me: the hold, scaled by the speed. Never used by Next/Back.
   // The hold belongs to the step on screen: it is prepared (action and time) whenever a step shows, so Pause then Resume can never fire an earlier step's hold.
-  function prepareHold(s, secs) {
+  function prepareHold(s, secs, floorSecs = 0) {
     clearHold();
-    holdRemaining = holdMs(secs, st.speed); holdEndsAt = 0;
+    holdRemaining = holdMs(secs, st.speed, floorSecs); holdEndsAt = 0;
     const slide = s.type === 'slide';
     holdAction = async () => {
       holdTimer = null;
@@ -245,7 +245,7 @@ export function createStory({ steps, captions, overlay, host, store = null, pref
   function play() {
     if (!st.active || st.status === 'done') return;
     st.playing = true; st.paused = false; st.message = ''; emit();
-    if (st.status === 'showing' && current) { prepareHold(current, curSecs); startHold(); }
+    if (st.status === 'showing' && current) { prepareHold(current, curSecs, curFloor); startHold(); }
   }
   function pause() {
     if (!st.playing || st.paused) return;

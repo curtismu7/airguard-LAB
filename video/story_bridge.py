@@ -32,7 +32,7 @@ GLUE_BODY = r"""
   const ov = createOverlay({ scale: S, follow: false });   // follow: false: a caption is drawn once and stays exactly there, as the video always did
   window.__cm = { clear: ov.clear, cap: (o) => ov.cap(o), slide: (o) => ov.slide(o), rail: (o) => ov.rail(o), proof: (o) => ov.proof(o), scrollSlide: ov.scrollSlide };
   window.__proof = { compareCheck: compareCheck, compareDiff: compareDiff, basisCheck: basisCheck, proofCounts: proofCounts, proofCells: proofCells };   // the shared proof.js: the take asks these BEFORE it draws
-  window.__storyHold = { bubbleHold: bubbleHold, slideHold: slideHold, speedFactor: speedFactor };
+  window.__storyHold = { bubbleHold: bubbleHold, slideHold: slideHold, speedFactor: speedFactor, readFloorSecs: readFloorSecs, slideWords: slideWords, bubbleWords: bubbleWords, unreadable: unreadable };
   // Stacking as before: caption bubble < the SAMPLE pill < a slide (the shared overlay's slide is one above its bubble, so the slide is raised one more).
   const css = `.story-slide{z-index:${OVERLAY_Z + 7} !important}
   .cm-pill{position:fixed;right:14px;bottom:12px;z-index:${OVERLAY_Z + 6};background:#1d232b;color:#f2f4f7;border:1px solid #3a4350;border-radius:999px;padding:4px 14px;font:700 13px system-ui,sans-serif;pointer-events:none}
@@ -69,8 +69,16 @@ def hold_bubble(page, text, lines=None):
     return float(page.evaluate("([t, l]) => window.__storyHold.bubbleHold(t, l)", [text, list(lines or [])]))
 
 def hold_slide(page, payload):
-    """Seconds a slide is held: the shared formula (the video's own, capped at 10)."""
+    """Seconds a slide is held at Normal: the shared formula (ceiling 15 s since 2026-11-30)."""
     return float(page.evaluate("(p) => window.__storyHold.slideHold(p)", payload))
+
+def read_floor_bubble(page, text, lines=None):
+    """The least seconds a caption's words need (hold.js readFloorSecs at 220 words per minute): no speed takes a hold below it."""
+    return float(page.evaluate("([t, l]) => window.__storyHold.readFloorSecs(window.__storyHold.bubbleWords(t, l))", [text, list(lines or [])]))
+
+def read_floor_slide(page, payload):
+    """The least seconds a slide's words (lead, column lines, verdict) need to be read."""
+    return float(page.evaluate("(p) => window.__storyHold.readFloorSecs(window.__storyHold.slideWords(p))", payload))
 
 def speed_factor(page, name):
     """The shared Story speed as a multiplier of a hold (normal 1, faster 0.67, slower 1.5): the live Story's own numbers, read from the vendored hold.js."""

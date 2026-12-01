@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createHost, buildSteps, firstSentence } from "./storyWiring.js";
 import { STEPS, VIDEO_ONLY, scriptKeys } from "./storyScript.js";
 import { parity, parseCaptions } from "../../server/src/story/captions.js";
+import { unreadable } from "./story/hold.js";
 
 const disposables = [];
 const makeHost = () => {
@@ -117,6 +118,14 @@ describe("storyWiring steps", () => {
     const raw = readFileSync(`${process.cwd().replace(/\/web$/, "")}/video/captions.md`, "utf8");
     const captions = parseCaptions(raw);
     expect(parity(captions, scriptKeys(), { allowUnused: VIDEO_ONLY })).toEqual([]);
+  });
+
+  test("every slide and bubble can be read in its own hold (hold.js unreadable): trim words, never stretch the hold (owner 2026-11-30)", () => {
+    const raw = readFileSync(`${process.cwd().replace(/\/web$/, "")}/video/captions.md`, "utf8");
+    const captions = parseCaptions(raw);
+    const fixed = new Map(STEPS.filter((s) => s.fixedSecs != null).map((s) => [s.key, s.fixedSecs]));
+    const doc = { ...captions, steps: Object.fromEntries(Object.entries(captions.steps).map(([k, v]) => [k, { ...v, fixedSecs: fixed.get(k) ?? null }])) };
+    expect(unreadable(doc)).toEqual([]);
   });
 
   test("firstSentence cuts at the first full stop and never mid-word", () => {

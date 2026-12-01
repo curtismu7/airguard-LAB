@@ -18,7 +18,7 @@ import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 import captions, chapters, claims, lengths, onscreen_mask, receipt, proof_inputs
-from story_bridge import overlay_script, slide_payload as _slide_payload, hold_bubble, hold_slide as _hold_slide, speed_factor
+from story_bridge import overlay_script, slide_payload as _slide_payload, hold_bubble, hold_slide as _hold_slide, speed_factor, read_floor_bubble, read_floor_slide
 
 OPENING_SLIDE = CLOSING_SLIDE = STEPS = SLIDES = None   # filled in main() from the lab's /api/captions (the one shared parser)
 MASK_SCRIPT = None   # the on-screen masking script, built in main() from the lab's .env
@@ -293,7 +293,7 @@ def main():
                 else: result.setdefault("basis_chips", []).append(dict(kind=basis["kind"], source=basis.get("source"), title=title[:60]))
             page.evaluate("o => window.__cm.cap(o)", dict(n=n if n is not None else count["n"], total=total if total is not None else TOTAL, title=title, text=text, target=target, lines=lines, prefer=prefer, spot=bool(SPOTLIGHT and target), basis=basis))
             snap(f"step-{count['n']:02d}")
-            hold_s = (secs if secs is not None else hold_bubble(page, text, lines)) * HOLD
+            hold_s = max((secs if secs is not None else hold_bubble(page, text, lines)) * HOLD, read_floor_bubble(page, text, lines))   # a speed shortens the padding, never the reading time
             acct["hold"] += hold_s
             if STILLS and not live["on"]: still(hold_s)   # captured, not waited out
             else: page.wait_for_timeout(int(hold_s * 1000 * (0.04 if REHEARSE else 1)))
@@ -305,9 +305,9 @@ def main():
             page.evaluate("o => window.__cm.slide(o)", payload)
             if page.evaluate("() => window.__fixSlideContrast()"): log(f"{name}: an unreadable title or verdict was given the page's text colour (shared overlay bug, see take.py)")
             snap(name)
-            slide_s = _hold_slide(page, payload)   # the shared formula (no slide is held longer than 10 s at Normal)
-            if payload.get("style") == "compare": slide_s = max(slide_s, 8.0)   # the shared formula counts only the lead and verdict; the two sides need reading time too (still under the 10 s cap)
-            slide_s = slide_s * HOLD   # at this length's speed
+            slide_s = _hold_slide(page, payload)   # the shared formula (ceiling 15 s at Normal)
+            if payload.get("style") == "compare": slide_s = max(slide_s, 8.0)   # the shared formula counts only the lead and verdict; the two sides need reading time too (still under the 15 s cap)
+            slide_s = max(slide_s * HOLD, read_floor_slide(page, payload))   # at this length's speed, but never below the reading time
             acct["hold"] += slide_s
             if STILLS and not live["on"]:
                 still(slide_s)
