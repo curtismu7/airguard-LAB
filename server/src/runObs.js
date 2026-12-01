@@ -128,7 +128,11 @@ function realEvents(run) {
       case 'tool-dispatched': add('resource', 'tool', h.verdict === 'ok' ? 'allowed' : 'refused', h.verdict === 'ok' ? 'The MCP server ran the tool and answered' : 'The MCP server answered with an error', 'MCP server (API response)'); break;
       case 'personal-agent-lookup': if (h.to === 'registry') add('privilege', 'registry', h.verdict === 'ok' ? 'allowed' : 'info', h.verdict === 'ok' ? 'The Agent Registry answered the read (console API)' : 'The Agent Registry gave no usable answer', 'Agent Registry (API response)'); break;
       case 'a2a-protocol-message': if (h.verdict === 'ok') add('gateway', 'a2a', 'allowed', 'The partner agent answered through the gateway', 'Agent Gateway (API response)'); else if (h.verdict === 'deny') add('gateway', 'a2a', 'info', 'The partner agent call did not complete', 'Agent Gateway (API response)'); break;
-      default: break; // credential-swap (the lab's narration), a2a-mismatch-probe (the lab's own instruction), api-call (never seen by the lab), siem reads, tool-refused, tool-held
+      case 'a2a-mismatch-probe':   // MA4's refused call: a real second call with an invalid credential; only a hop that really ran is a row (a skipped one is not-run)
+        if (h.verdict === 'deny') add('gateway', 'a2a', 'refused', `The gateway refused the call sent with an invalid credential (${text(h.decision_reason, 120)})`, 'Agent Gateway (API response)');
+        else if (h.verdict === 'ok') add('gateway', 'a2a', 'allowed', 'The gateway accepted the call sent with an invalid credential', 'Agent Gateway (API response)');
+        break;
+      default: break; // credential-swap (the lab's narration), api-call (never seen by the lab), siem reads, tool-refused, tool-held
     }
   }
   return out;

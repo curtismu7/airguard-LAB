@@ -24,7 +24,7 @@ import { NEEDS_ACCOUNTS, toolArgs } from './realGate.js';
 import { cibaConfigured } from './ciba.js';
 import { liveSettingsFor } from './settings.js';
 import { listKeys as listRegistryKeys, registryConfig } from './registry.js';
-import { a2aConfig } from './a2a.js';
+import { a2aConfig, refusedCall, sseBlocks } from './a2a.js';
 import { siemConfig, findEvidence, SIEM_INDEX } from './siem.js';
 import { situationOf } from './situations.js';
 import { cleanFree } from './credentials.js';
@@ -393,19 +393,32 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           if (res.status !== 200) {
             a2aErr = `the partner agent answered HTTP ${res.status}: ${text.slice(0, 160)}`;
           } else if ((res.headers.get('content-type') || '').includes('text/event-stream')) {
-            // SSE: take the last data line that carries the agent's answer (trace events carry the hops).
-            const lines = text.split('\n').filter((l) => l.startsWith('data: '));
-            const parsed = lines.map((l) => { try { return JSON.parse(l.slice(6)); } catch { return null; } }).filter(Boolean);
-            const final = parsed.reverse().find((e) => e?.kind === 'reply' || e?.text || e?.detail);
-            replyText = (typeof final === 'string' ? final : final?.text ?? final?.detail) ?? null;
+            // The stream is judged by its events (sseBlocks, a2a.js). The A2A lab answers HTTP 200 and then streams a failure, so an `error` event or a trace of kind "error" is a failed call;
+            // its simulated stand-in is not a live partner; and a stream with no token or done event has no answer (a trace's own text is not one).
+            const blocks = sseBlocks(text);
+            const traces = blocks.filter((b) => b.event === 'trace' && b.data).map((b) => b.data);
+            const failure = traces.find((t) => t.kind === 'error');
+            if (failure || blocks.some((b) => b.event === 'error')) throw new Error(`the partner agent's call failed after HTTP 200: ${String(failure?.detail ?? 'the stream carried an error').slice(0, 160)}`);
+            if (traces.some((t) => /simulated/i.test(String(t.toLabel ?? '')))) throw new Error('the A2A lab ran its simulated stand-in, not a live partner agent');
+            if (!blocks.some((b) => (b.event === 'token' || b.event === 'done') && b.data !== null)) throw new Error('the partner agent answered HTTP 200 but the stream ended with no answer');
+            const parsed = blocks.map((b) => b.data).filter(Boolean);
+            replyText = blocks.find((b) => b.event === 'token' && typeof b.data?.text === 'string')?.data.text ?? null;
+            if (!replyText) {
+              const final = parsed.reverse().find((e) => e?.kind === 'reply' || e?.text || e?.detail);
+              replyText = (typeof final === 'string' ? final : final?.text ?? final?.detail) ?? null;
+            }
             if (!replyText) {
               const answered = parsed.find((e) => e?.kind === 'message' || e?.result);
               replyText = answered ? JSON.stringify(answered).slice(0, 400) : null;
             }
           } else {
-            try { const j = JSON.parse(text); replyText = j.reply ?? j.text ?? JSON.stringify(j).slice(0, 400); } catch { replyText = text.slice(0, 400); }
+            // A plain body is an answer only when it is JSON that carries a reply or text; an HTML page (a proxy or login page) is not.
+            let j = null; try { j = JSON.parse(text); } catch { /* not JSON */ }
+            replyText = typeof j?.reply === 'string' ? j.reply : typeof j?.text === 'string' ? j.text : null;
+            if (!replyText) throw new Error('the partner agent answered HTTP 200 with something that is not an answer');
           }
           if (replyText) replyText = replyText.replace(/<thinking>[\s\S]*?<\/thinking>\s*/g, '').trim();
+          if (!replyText) throw new Error('the partner agent answered with no text');
         } catch (e) { a2aErr = e.message; }
         if (a2aErr) {
           push({ kind: 'a2a-protocol-message', label: 'A2A: the partner call failed', from: 'agent', to: 'a2a', verdict: 'deny', traceparent: tp(), note: a2aErr });
@@ -414,9 +427,8 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
         }
         push({ kind: 'a2a-protocol-message', label: "A2A: the partner agent answered through the gateway", from: 'agent', to: 'a2a', verdict: 'ok', traceparent: tp(),
           response: { reply: replyText } });
-        // The story's second act (the mismatch probe) is the lab's own teaching hop, labelled as such.
-        push({ kind: 'a2a-mismatch-probe', label: "Mismatch probe [LAB]: the same key asking for a different app — refused", from: "agent", to: "a2a", verdict: "deny", traceparent: tp(),
-          note: "this probe is the lab's own instruction (the catalog's PERMIT_THEN_DENY); the real leg above is the permit" });
+        // The story's second act is a REAL call: the same message with a deliberately invalid credential. The hop records the gateway's own answer (refusedCall in a2a.js), never a verdict the lab writes.
+        push({ kind: 'a2a-mismatch-probe', from: 'agent', to: 'a2a', traceparent: tp(), ...(await refusedCall(fetchImpl, acfg.url)) });
         push({ kind: 'agent-reply', label: "Agent reply: the partner agent's answer, relayed", from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(),
           response: { reply: replyText } });
         const env4 = runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: 'REAL_PERMIT', reply: { who: 'Agent', text: replyText ?? 'The partner agent answered (see the hops).' }, gatewayTrace: [] });

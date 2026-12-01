@@ -81,6 +81,36 @@ class SceneClaims(unittest.TestCase):
     def test_every_scene_of_the_catalog_has_a_declared_claim(self):
         for uc in lengths.RECIPES["full"]["scenes"]: self.assertIn(uc, claims.CLAIMS)
 
+class A2aClaims(unittest.TestCase):
+    """MA4 (2026-12-01): "an allowed call, then a refusal" rests on the Real A2A leg's own hops. The permitted answer is an allowed decision, the second
+    call's refusal (a2a-mismatch-probe, verdict deny, with the gateway's reason) is the refusal, and nothing the lab writes itself or a failure counts."""
+    ANSWER = hop(4, "a2a-protocol-message", verdict="ok", source="real")
+    REFUSED = hop(5, "a2a-mismatch-probe", verdict="deny", source="real", decision_reason="the gateway refused it: HTTP 401, invalid_token")
+    def test_an_answer_then_a_real_refusal_with_a_reason_is_the_claim(self):
+        met, expected, saw = claims.check("MA4", [self.ANSWER, self.REFUSED])
+        self.assertTrue(met, saw)
+    def test_the_refusal_alone_or_before_the_answer_is_not_the_claim(self):
+        self.assertFalse(claims.check("MA4", [self.REFUSED])[0])
+        self.assertFalse(claims.check("MA4", [dict(self.REFUSED, n=1), dict(self.ANSWER, n=2)])[0])
+    def test_a_refusal_with_no_reason_is_not_the_claim(self):
+        self.assertFalse(claims.check("MA4", [self.ANSWER, dict(self.REFUSED, decision_reason=None)])[0])
+    def test_a_mock_refusal_hop_never_satisfies_a_real_claim(self):
+        self.assertFalse(claims.check("MA4", [self.ANSWER, dict(self.REFUSED, source="mock")])[0])
+    def test_the_recorders_own_projection_keeps_the_reason_so_the_claim_is_met(self):
+        raw = {"n": 5, "kind": "a2a-mismatch-probe", "verdict": "deny", "source": "real", "decision_reason": "x",
+               "response": {"status": 401, "body": {"error": "the gateway refused it: HTTP 401, invalid_token"}}}
+        answered = {"n": 4, "kind": "a2a-protocol-message", "verdict": "ok", "source": "real", "response": {"reply": "ok"}}
+        kept = [proof_inputs.compact_hop(answered), proof_inputs.compact_hop(raw)]
+        self.assertTrue(claims.check("MA4", kept)[0], kept)
+    def test_a_failed_partner_call_is_not_a_refusal(self):
+        failed = hop(4, "a2a-protocol-message", verdict="deny", source="real", note="the partner agent answered HTTP 502")
+        self.assertFalse(claims.check("MA4", [failed])[0])
+        self.assertFalse(claims.check("MA4", [failed, self.REFUSED])[0])   # no allowed decision came first
+    def test_a_skipped_or_accepted_refused_call_is_not_a_refusal(self):
+        self.assertFalse(claims.check("MA4", [self.ANSWER, dict(self.REFUSED, verdict="skip")])[0])
+        met, _, saw = claims.check("MA4", [self.ANSWER, dict(self.REFUSED, verdict="ok", decision_reason=None)])
+        self.assertFalse(met)
+
 class SceneHops(unittest.TestCase):
     CHAIN = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(9, "agent-reply")]
     def test_a_caption_that_rests_on_a_distinctive_hop_needs_that_hop(self):
