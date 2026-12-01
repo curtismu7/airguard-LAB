@@ -1,6 +1,6 @@
 # Real refusals spec: make MA2, MA3, MA4, MA6 and MA7 true in Real
 
-**Status:** draft, nothing built, no tenant change made   **Owner:** curtismu7 (chose "build real refusals in the tenant", 2026-12-01)   **Tier:** 2 (a live tenant and the shared SE gateway are involved)
+**Status:** decisions 1-5 answered by the owner 2026-12-01; nothing built, no tenant change made   **Owner:** curtismu7 (chose "build real refusals in the tenant", 2026-12-01)   **Tier:** 2 (a live tenant and the shared SE gateway are involved)
 
 ## Goal
 The Real medium (6 scenes) and full (11 scenes) cuts can be recorded. Today the claims gate (`video/claims.py`) refuses both, because the captions claim things the live run never shows. A Real rehearsal on 2026-12-01 showed:
@@ -15,12 +15,15 @@ The Real medium (6 scenes) and full (11 scenes) cuts can be recorded. Today the 
 
 The refusals are not Privilege-tenant objects of this lab. A Real run is: pi.flow sign-in, two RFC 8693 exchanges, then the **SE Agent Gateway**, which asks **PingOne Authorize** for a decision on every MCP call (`scripts/owner/p1az-add-actor.md`). That policy is **shared with other demos, additive only, and editable only in the console by the owner** (the editor API refuses worker tokens). So "fix the tenant" means: new rules on a shared policy plus lab changes, not flipping a setting.
 
-## What has to be decided before building (owner)
-1. **How a scene gets its own refusal.** MA1, MA2, MA3 and MA7 all call `get_flight_status` as the same agent app, so a rule on that tool or that client would refuse all four. Pick one: (a) one agent app per refusing scene (a new `act.sub`), (b) a rule keyed on an argument the scene sends (for example a labelled value the lab already sends, shown on screen), (c) a separate tool per scene. Recommendation: (a), because it is the only one the Authorize policy can key on today without new attributes; it needs a new agent app and one clause per app in the shared policy.
-2. **Who edits the shared policy.** Only you, in the PingOne console, one clause at a time, with an export first (`p1az-add-actor.md` is the procedure). I write the exact clause text and the rollback; I do not edit it.
-3. **MA7.** AI Guard inspects a prompt. The Real call carries none. Either the call sends the injection text as an argument and the gateway's AI Guard inspects it, or MA7 stays out of the Real cut. Needs a decision, and a check that the SE gateway route has AI Guard on at all.
-4. **MA2.** A Real `llm-plan` hop needs a real LLM call through the gateway. Either route one (a Privilege LLM key, `pgc-agent-llm` style) or drop MA2 from the Real cuts.
-5. **MA4.** First diagnose the failing call (read the run's reply text; check `MA_A2A_URL` and the AWS agent objects), then say what the partner agent is expected to refuse and who owns that policy. This is a repair before it is a policy.
+## Decisions (owner, 2026-12-01) and what each needs
+1. **A separate agent app per refusing scene** (chosen). MA1, MA2, MA3 and MA7 all call `get_flight_status` as the same agent app, so a rule on that tool or client would refuse all four; a new app has its own `act.sub`. Needs: one new agent app each for MA3 and MA7 (and MA6 if its hold needs one), created with `scripts/owner/pingone-real-setup.mjs` style tooling; one clause per app in the shared policy; the lab reads a per-scene agent client id (new `MA_*` names, in the lab's `.env`, never printed).
+2. **The owner edits the shared policy** (the procedure is `scripts/owner/p1az-add-actor.md`: export first, additive only, one clause at a time, never import a snapshot). I write the exact clause text, the diff check and the rollback. I do not edit it.
+3. **MA7: send the injection text and let AI Guard inspect it** (chosen). The call carries the labelled attack text as an argument. **First check, read-only:** the SE gateway route has AI Guard on at all. If it does not, this decision cannot be built and MA7 stays out of the Real cut until it is.
+4. **MA2: route a real LLM call through the gateway** (chosen). A Privilege LLM key so the run has an `llm-plan` hop. New tenant objects, named per `AI-DEMO2/privilege/NAMING-CONVENTION.md` (an LLM-proxy key keeps its provider name, e.g. `pgc-agent-llm`); the convention's system word for this lab (`meridian`) is checked first, and the convention and its change log are updated in an AI-DEMO2 PR.
+5. **MA4: diagnose first** (chosen). Done 2026-12-01, read-only: see "MA4 finding" below.
+
+## MA4 finding (2026-12-01, read-only)
+The Real MA4 run is incomplete because the A2A route is unreachable, and the cause is not a policy. `MA_A2A_URL` points at the local Privilege proxy (`local.ping-devops.com:8443`, route `privilege-a2a/aws-agent`). An unauthenticated POST to it answers **502** in 0.17 s. The desktop agent's status reads `AgentState: disabled`, proxy and controller both "not connected" (it read `connected` earlier the same day). `PrefTenant` is already the current tenant, `MFAEnabled` is true, and the app log repeats "Error getting MFA status ... 400". The console (8643), the A2A route and MA5's registry read all depend on that agent. **Fix, by the owner:** re-enable the agent (the steps are in the `privilege-env-rebuild` skill, "Pairing the desktop agent"; agent-control calls are blocked for agents by `~/.claude/hooks/guard-privilege-agent.py`), tap PingID, and check the status reads `connected`. MFA stays on. After that, re-run the MA4 rehearsal; only if the run completes and still shows no refusal does MA4 need a policy.
 
 ## Acceptance criteria (each a runnable check)
 1. For each scene kept in a Real cut, `video/claims.py` `check(scene, hops)` is met by a **rehearsal** (`REHEARSE=1 HEADLESS_REAL=1`): MA3 and MA7 show a refusal hop with a reason, MA6 shows a `ciba-authorize` or `ciba-poll` hop, MA2 shows an `llm-plan` hop, MA4 shows an allowed decision and then a refusal.
