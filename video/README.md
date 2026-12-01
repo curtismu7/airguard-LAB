@@ -48,7 +48,7 @@ The first page of a published video is its title (rule 29). `take.py` cuts each 
 | Length | Target | Scenes | Speed | Reel step | Opening |
 |---|---|---|---|---|---|
 | `short` | about 2:35 Mock (target 155 s, predicted by a rehearsal), about 2:15 Real (target 125 s net) | MA1 (a permit), MA3 (a refusal with its reason), MA6 (a person approves big money) | faster (x0.67) | skipped | `opening-short` |
-| `medium` | 5:00 | MA1, MA2, MA3, MA6, MA7, MA10 (front door, LLM keys, budget refusal, human approval, the attack, keys that never touch the agents) | normal | yes | the usual one |
+| `medium` | about 6:05 (target 365 s; it was 5:00 until the readable holds, 2026-12-01) | MA1, MA2, MA3, MA6, MA7, MA10 (front door, LLM keys, budget refusal, human approval, the attack, keys that never touch the agents) | normal | yes | the usual one |
 | `full` | 11:30 (Real) | all eleven | normal | yes | the usual one |
 
 **Each length is its own take and its own file, not a cut of the long one.** The chapter rail is baked into the recorded frames (one segment per recorded scene), so cutting scenes out of a recording would leave a rail that names scenes the viewer never sees; re-drawing it over a cut is possible but means re-encoding and a second rail code path for no gain, since a take costs minutes. Every length passes every gate (wording hash, masking, redacted stills, frame review, owner approval) on its own file.
@@ -64,7 +64,7 @@ The first page of a published video is its title (rule 29). `take.py` cuts each 
 | Length | Recorded | Predicted from the holds |
 |---|---|---|
 | short | **yes, before the 2026-12-01 readable holds: 91.2 s (net 90.3 s, target 90 s); the targets changed and are not re-measured except the Real short (121 s net, target 125 s)**; an earlier take 90.5 s | 89.5 s from the rehearsal (the per-scene overhead was calibrated on the full sample and the no-reel saving on these two takes) |
-| medium | **not recorded** | 297.5 s (267.3 s of holds + 6 scenes), target 300 s. Interpolated from the full sample's calibration, not measured |
-| full | not re-recorded here; the 2026-11-29 mock sample was 508.2 s | 508.7 s (the overhead was fitted to it, so this is not an independent check) |
+| medium | **not recorded** | 364.2 s from a 2026-12-01 Mock rehearsal (334.1 s of holds + 6 scenes), target 365 s. Before the readable holds it was 297.5 s (267.3 s of holds). Predicted, not measured |
+| full | not re-recorded here; the 2026-11-29 mock sample was 508.2 s | 599.2 s from the 2026-12-01 Mock rehearsal (544.5 s of holds + 11 scenes), reported, not gated. The Real target (690 s) has not been re-measured since the readable holds |
 
 Re-calibrate `SCENE_OVERHEAD_S` / `NO_REEL_SAVING_S` in `lengths.py` after a recorded medium take.
