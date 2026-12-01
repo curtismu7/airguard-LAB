@@ -396,6 +396,9 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
             // SSE: take the last data line that carries the agent's answer (trace events carry the hops).
             const lines = text.split('\n').filter((l) => l.startsWith('data: '));
             const parsed = lines.map((l) => { try { return JSON.parse(l.slice(6)); } catch { return null; } }).filter(Boolean);
+            // The A2A lab answers HTTP 200 and then streams a failure (a trace of kind "error", an `error` event): that is a failed call, never an answer.
+            const failure = parsed.find((e) => e?.kind === 'error');
+            if (failure || /(^|\n)event: error\n/.test(text)) throw new Error(`the partner agent's call failed after HTTP 200: ${String(failure?.detail ?? 'the stream carried an error').slice(0, 160)}`);
             const final = parsed.reverse().find((e) => e?.kind === 'reply' || e?.text || e?.detail);
             replyText = (typeof final === 'string' ? final : final?.text ?? final?.detail) ?? null;
             if (!replyText) {

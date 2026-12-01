@@ -11,6 +11,7 @@ import { createReal, realConfig } from '../src/real.js';
 import { post, run, withServer } from './helpers.js';
 import { DEMO_PASSWORD, SCOPE, AGENT_SCOPE, fullSettingsFor, startFakePingOne } from './fakePingone.js';
 import { startFakeGateway } from './fakeGateway.js';
+import { eventsOf } from '../src/runObs.js';
 
 const sse = (res, event, obj) => res.write(`event: ${event}\ndata: ${JSON.stringify(obj)}\n\n`);
 
@@ -18,20 +19,27 @@ const sse = (res, event, obj) => res.write(`event: ${event}\ndata: ${JSON.string
 // 'down' (the refused call never gets an answer).
 async function startFakeA2a({ behaviour = 'refuses' } = {}) {
   const seen = [];
+  const refusalTrace = (status, extra = {}) => sse2('trace', { kind: 'error', text: 'The AWS agent call did not complete', detail: `HTTP ${status}`, wire: { status }, toLabel: 'AWS agent (AgentCore, through Privilege)', response: `HTTP ${status}\nWWW-Authenticate: Bearer error="invalid_token", resource_metadata="https://gw.example/.well-known/x"\n\n{"error":"unauthorized"}`, ...extra });
+  let sse2 = () => {};
   const server = http.createServer((req, res) => {
     let raw = ''; req.on('data', (c) => { raw += c; });
     req.on('end', () => {
       const body = raw ? JSON.parse(raw) : {}; seen.push(body);
-      if (body.refusal === true && behaviour === 'down') { req.socket.destroy(); return; }
+      sse2 = (event, obj) => sse(res, event, obj);
+      const refusing = body.refusal === true;
+      if (refusing && behaviour === 'down') { req.socket.destroy(); return; }
+      if (refusing && behaviour === 'non200') { res.writeHead(502, { 'content-type': 'text/html' }); res.end('<h1>Lab not running</h1>'); return; }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
-      if (body.refusal === true && behaviour === 'refuses') {
-        sse(res, 'trace', { kind: 'delegate', text: 'main → aws-agent through Privilege (deliberately invalid credential)' });
-        sse(res, 'trace', { kind: 'error', text: 'The AWS agent call did not complete', detail: 'HTTP 401: unauthorized', wire: { status: 401 }, response: 'HTTP 401\nWWW-Authenticate: Bearer error="invalid_token", resource_metadata="https://gw.example/.well-known/x"\n\n{"error":"unauthorized"}' });
-        sse(res, 'error', { error: 'The AWS agent call did not complete: HTTP 401' });
-      } else {
-        sse(res, 'trace', { kind: 'reply', text: 'Rebooked on the next flight.' });
-        sse(res, 'token', { text: 'Rebooked on the next flight.' }); sse(res, 'done', {});
-      }
+      if (!refusing && behaviour === 'permit-fails') {   // the A2A lab answers 200 and then streams the failure
+        sse2('trace', { kind: 'error', text: 'The AWS agent call did not complete', detail: 'HTTP 502', wire: { status: 502 } }); sse2('error', { error: 'The AWS agent call did not complete: HTTP 502' });
+      } else if (refusing && behaviour === 'refuses') { sse2('trace', { kind: 'delegate', text: 'main → aws-agent through Privilege (deliberately invalid credential)' }); refusalTrace(401); sse2('error', { error: 'The AWS agent call did not complete: HTTP 401' }); }
+      else if (refusing && behaviour === 'stand-in') { refusalTrace(401, { toLabel: 'AWS agent (simulated stand-in)' }); sse2('error', { error: 'x' }); }
+      else if (refusing && behaviour === 'forbidden') { refusalTrace(403); sse2('error', { error: 'x' }); }
+      else if (refusing && behaviour === 'throttled') { refusalTrace(429); sse2('error', { error: 'x' }); }
+      else if (refusing && behaviour === 'bad-request') { refusalTrace(400); sse2('error', { error: 'x' }); }
+      else if (refusing && behaviour === 'error-no-status') { sse2('trace', { kind: 'error', text: 'The AWS agent call did not complete', detail: 'did not answer in time' }); sse2('error', { error: 'did not answer in time' }); }
+      else if (refusing && behaviour === 'malformed') { res.write('data: {not json\n\n'); }
+      else { sse2('trace', { kind: 'reply', text: 'Rebooked on the next flight.' }); sse2('token', { text: 'Rebooked on the next flight.' }); sse2('done', {}); }
       res.end();
     });
   });
@@ -84,6 +92,51 @@ test('MA4 Real: if the gateway lets the invalid credential through, the hop says
 test('MA4 Real: if the refused call gets no answer, the hop is skipped with the reason, and a refusal is not invented', async () => {
   await withA2a(async (url) => {
     const probe = (await ma4(url)).hops.find((h) => h.kind === 'a2a-mismatch-probe');
-    assert.equal(probe.verdict, 'skip'); assert.match(probe.note, /no answer|did not|failed/i); assert.equal(probe.decision_reason, undefined);
+    assert.equal(probe.verdict, 'skip'); assert.match(probe.note, /got no answer/); assert.equal(probe.decision_reason, undefined);
   }, { behaviour: 'down' });
+});
+
+// Each of these must be said as it was, never as "the gateway refused the invalid credential".
+for (const [behaviour, why, note] of [
+  ['stand-in', 'the A2A lab ran its simulated stand-in, so the 401 is the lab\'s own', /simulated stand-in/],
+  ['throttled', 'a 429 is throttling, not a refused credential', /HTTP 429.*not a refusal of the credential/],
+  ['bad-request', 'a 400 is a validation error, not a refused credential', /HTTP 400.*not a refusal of the credential/],
+  ['error-no-status', 'an error with no HTTP status is not a refusal, and is not "accepted" either', /no refusal|no HTTP status/],
+  ['non200', 'the A2A lab itself answering 502 is not a gateway refusal', /HTTP 502/],
+  ['malformed', 'a stream with nothing readable is not a refusal', /no answer and no refusal/],
+]) {
+  test(`MA4 Real: ${why}`, async () => {
+    await withA2a(async (url) => {
+      const probe = (await ma4(url)).hops.find((h) => h.kind === 'a2a-mismatch-probe');
+      assert.equal(probe.verdict, 'skip', JSON.stringify(probe)); assert.match(probe.note, note); assert.equal(probe.decision_reason, undefined);
+      assert.equal(probe.source, 'not-run', 'a skipped call is "not in this run", so the take retries the scene');
+    }, { behaviour });
+  });
+}
+
+test('MA4 Real: a 403 is a refused credential too', async () => {
+  await withA2a(async (url) => {
+    const probe = (await ma4(url)).hops.find((h) => h.kind === 'a2a-mismatch-probe');
+    assert.equal(probe.verdict, 'deny'); assert.match(probe.decision_reason, /HTTP 403/);
+  }, { behaviour: 'forbidden' });
+});
+
+test('MA4 Real: a partner call that fails (HTTP 200, then an error in the stream) is a failed call, never an allowed one, and the refused call is not made', async () => {
+  await withA2a(async (url, { a2a }) => {
+    const r = await ma4(url);
+    assert.equal(a2a.seen.length, 1, 'no refused call after a failed permitted call');
+    assert.ok(!r.hops.some((h) => h.kind === 'a2a-protocol-message' && h.verdict === 'ok'), 'no allowed decision from a failed call');
+    assert.ok(!r.hops.some((h) => h.kind === 'a2a-mismatch-probe' && h.verdict === 'deny'));
+    assert.equal(r.outcome ?? r.hops.at(-1)?.verdict, r.outcome ?? 'skip');
+  }, { behaviour: 'permit-fails' });
+});
+
+test('MA4 Real: the run receipt has a refused row for the refused call (what the gateway answered), and none for a skipped one', () => {
+  const base = { mode: 'live', tokens: [], hops: [{ n: 5, kind: 'a2a-protocol-message', verdict: 'ok', source: 'real' }] };
+  const refused = eventsOf({ ...base, hops: [...base.hops, { n: 6, kind: 'a2a-mismatch-probe', verdict: 'deny', source: 'real', decision_reason: 'the gateway refused it: HTTP 401, invalid_token' }] });
+  const row = refused.find((e) => /invalid credential/i.test(e.message));
+  assert.ok(row, JSON.stringify(refused.map((e) => e.message))); assert.equal(row.outcome, 'refused'); assert.equal(row.layer, 'gateway'); assert.match(row.message, /HTTP 401/);
+  assert.doesNotMatch(row.product, /mock/i);
+  const skipped = eventsOf({ ...base, hops: [...base.hops, { n: 6, kind: 'a2a-mismatch-probe', verdict: 'skip', source: 'not-run', note: 'x' }] });
+  assert.ok(!skipped.some((e) => /invalid credential/i.test(e.message)));
 });
