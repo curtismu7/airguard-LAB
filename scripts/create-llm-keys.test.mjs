@@ -15,7 +15,7 @@ const REAL = 'sk-ant-api03-REALKEYVALUE-ZZZ';
 const VIRT = (name) => `sk-orion-virtual-${name}-VV`;
 const CUSTODIAN = { RefKind: 'User', RefID: 'Q1VTVE9ESUFO' };
 
-async function fakeConsole({ existing = [], failSecond = false, noVirtualInPost = false } = {}) {
+async function fakeConsole({ existing = [], failSecond = false, resetSecond = false, noVirtualInPost = false } = {}) {
   const keys = new Map(existing.map((k) => [k.ObjectMeta.Name, k]));
   const log = [];
   const server = http.createServer((req, res) => {
@@ -27,6 +27,7 @@ async function fakeConsole({ existing = [], failSecond = false, noVirtualInPost 
       if (req.method === 'GET' && req.url.startsWith(`${base}?`)) return json(200, { AgentAccessKeys: [...keys.values()] });
       if (req.method === 'GET' && req.url.startsWith(`${base}/default/`)) { const k = keys.get(decodeURIComponent(req.url.split('/').pop())); return k ? json(200, k) : json(404, {}); }
       if (req.method === 'POST' && req.url === base) {
+        if (resetSecond && keys.size > existing.length) { req.socket.destroy(); return; }
         if (failSecond && keys.size > existing.length) return json(500, { error: 'boom' });
         const name = body.ObjectMeta.Name; const saved = { ...body, Spec: { ...body.Spec, RealKey: '', VirtualKey: VIRT(name) } }; keys.set(name, saved);
         return json(200, noVirtualInPost ? { ObjectMeta: body.ObjectMeta } : saved);
@@ -98,20 +99,29 @@ test('--apply reads the virtual key back by name when the create response does n
   } finally { await c.close(); }
 });
 
-test('a key that already exists with the same Spec is reused, never overwritten; one with a different Spec is refused', async () => {
-  const same = (name, rpm) => ({ ObjectMeta: { Name: name, Namespace: 'default' }, Spec: { Provider: 'anthropic', Scopes: { Elems: ['llm'] }, RPMLimit: rpm, UserRef: CUSTODIAN, VirtualKey: VIRT(name) } });
-  let c = await fakeConsole({ existing: [lab, same('lab-meridian-llm-key', 30)] }); let s = setup();
+const FUTURE = '2027-06-01T00:00:00.000Z';
+const full = (name, over = {}) => ({ ObjectMeta: { Name: name, Namespace: 'default' }, Spec: { Provider: 'anthropic', Scopes: { Elems: ['llm'] }, RPMLimit: name.includes('limited') ? 2 : 30, TPMLimit: 20000, BudgetUSD: name.includes('limited') ? 1 : 5, BudgetDuration: 'monthly',
+  AllowedModels: { Elems: ['claude-haiku-4-5'] }, Revoked: false, NotAfter: FUTURE, UserRef: CUSTODIAN, VirtualKey: VIRT(name), ...over } });
+
+test('a key that already exists with the SAME full Spec is reused, never overwritten', async () => {
+  const c = await fakeConsole({ existing: [lab, full('lab-meridian-llm-key')] }); const s = setup();
   try {
     const r = await run(common(c, s, ['--apply'])); assert.equal(r.code, 0, r.all);
     assert.deepEqual(c.log.filter((e) => e.method === 'POST').map((p) => p.body.ObjectMeta.Name), ['lab-meridian-llm-limited-key'], 'only the missing key is created');
-    assert.ok(!c.log.some((e) => e.method === 'PUT' || e.method === 'DELETE'), 'nothing is overwritten or deleted');
-    assert.match(r.out, /already exists/i);
-  } finally { await c.close(); }
-  c = await fakeConsole({ existing: [lab, same('lab-meridian-llm-limited-key', 500)] }); s = setup();
-  try {
-    const r = await run(common(c, s, ['--apply'])); assert.notEqual(r.code, 0); assert.match(r.all, /differs|different/i); assert.ok(!c.log.some((e) => e.method === 'POST'), 'nothing is created when an existing key differs');
+    assert.ok(!c.log.some((e) => e.method === 'PUT' || e.method === 'DELETE'), 'nothing is overwritten or deleted'); assert.match(r.out, /already exists/i);
   } finally { await c.close(); }
 });
+
+for (const [why, over] of [['revoked', { Revoked: true }], ['expired', { NotAfter: '2026-01-01T00:00:00.000Z' }], ['a different model', { AllowedModels: { Elems: ['claude-opus-5'] } }], ['a different budget', { BudgetUSD: 500 }],
+  ['a different RPM', { RPMLimit: 500 }], ['a different custodian', { UserRef: { RefKind: 'User', RefID: 'T1RIRVI=' } }], ['an extra scope', { Scopes: { Elems: ['llm', 'mcp'] } }]]) {
+  test(`an existing key with ${why} is NOT reused: the run stops before creating or writing anything`, async () => {
+    const c = await fakeConsole({ existing: [lab, full('lab-meridian-llm-limited-key', over)] }); const s = setup();
+    try {
+      const r = await run(common(c, s, ['--apply'])); assert.notEqual(r.code, 0); assert.match(r.all, /differs/i);
+      assert.ok(!c.log.some((e) => e.method === 'POST'), 'nothing is created when an existing key differs'); assert.ok(!fs.existsSync(s.backups), 'no backup either: nothing was going to be written');
+    } finally { await c.close(); }
+  });
+}
 
 test('a failure creating the second key keeps the first and says so; the .env is left unchanged', async () => {
   const c = await fakeConsole({ existing: [lab], failSecond: true }); const s = setup();
@@ -143,4 +153,61 @@ test('--key-var picks a named variable, and an existing .env line is replaced in
     const env = fs.readFileSync(s.env, 'utf8'); assert.equal((env.match(/^MA_LLM_KEY=/gm) || []).length, 1); assert.ok(!env.includes('old-value'));
     assert.equal(c.log.filter((e) => e.method === 'POST')[0].body.Spec.RealKey, REAL);
   } finally { await c.close(); }
+});
+
+// ---- the review of 2026-12-01 ----
+import { assertLoopbackConsole } from './owner/create-llm-keys.mjs';
+
+test('the console base must be loopback: a remote host, a plain-http remote host, and a name that does not resolve to loopback are refused before any request or key read', async () => {
+  const c = await fakeConsole({ existing: [lab] });
+  try {
+    for (const base of ['https://203.0.113.5:8643', 'http://console.example.test:8643', 'https://console.example.test']) {
+      const s = setup({ keyFile: 'NOPE=1\n' }); const r = await run(['--console-base', base, '--env-file', s.env, '--key-file', s.kf, '--a2a-env', s.a2a, '--backup-dir', s.backups, '--apply']);
+      assert.notEqual(r.code, 0, base); assert.match(r.all, /loopback/i, base); assert.doesNotMatch(r.all, /sk-ant/, 'the key file is not even read'); assert.ok(!/no variable/i.test(r.all), 'refused before the key file was read');
+    }
+  } finally { await c.close(); }
+  await assert.rejects(() => assertLoopbackConsole('https://local.procyon.ai:8643', async () => [{ address: '10.1.2.3' }]), /loopback/i);
+  await assert.rejects(() => assertLoopbackConsole('https://local.procyon.ai:8643', async () => [{ address: '127.0.0.1' }, { address: '10.1.2.3' }]), /loopback/i);
+  await assertLoopbackConsole('https://local.procyon.ai:8643', async () => [{ address: '127.0.0.1' }]);
+  await assertLoopbackConsole('http://127.0.0.1:9', async () => { throw new Error('no lookup for a loopback address'); });
+});
+
+test('--model is validated: a value with spaces or a newline is refused before anything is written', async () => {
+  const c = await fakeConsole({ existing: [lab] });
+  try {
+    for (const model of ['a b', 'x\nMA_LLM_KEY=injected', '']) { const s = setup(); const r = await run(common(c, s, ['--apply', '--model', model])); assert.notEqual(r.code, 0, JSON.stringify(model)); assert.match(r.all, /model/i); }
+    assert.ok(!c.log.some((e) => e.method === 'POST'));
+  } finally { await c.close(); }
+});
+
+for (const [why, envText, check] of [
+  ['CRLF line endings are kept', `MA_REGISTRY_TENANT=${TENANT}\r\nMA_LLM_KEY=old\r\nOTHER=1\r\n`, (e) => { assert.ok(!/[^\r]\n/.test(e), 'every line still ends CRLF'); assert.match(e, /MA_LLM_KEY=sk-orion-virtual-lab-meridian-llm-key-VV\r\n/); }],
+  ['duplicate assignments collapse to one (a later duplicate would win in dotenv)', `MA_REGISTRY_TENANT=${TENANT}\nMA_LLM_KEY=old1\nOTHER=1\nMA_LLM_KEY=old2\n`, (e) => { assert.equal((e.match(/^MA_LLM_KEY=/gm) || []).length, 1); assert.ok(!/old1|old2/.test(e)); }],
+  ['an indented or exported assignment is replaced, not duplicated', `MA_REGISTRY_TENANT=${TENANT}\n  MA_LLM_KEY=old\nexport MA_LLM_MODEL=old\n`, (e) => { assert.equal((e.match(/MA_LLM_KEY=/g) || []).length, 1); assert.equal((e.match(/MA_LLM_MODEL=/g) || []).length, 1); assert.ok(!/=old/.test(e)); }],
+  ['a quoted old value is replaced', `MA_REGISTRY_TENANT=${TENANT}\nMA_LLM_KEY="old value"\n`, (e) => { assert.ok(!/old value/.test(e)); }],
+  ['a file with no trailing newline is handled', `MA_REGISTRY_TENANT=${TENANT}`, (e) => { assert.match(e, new RegExp(`^MA_REGISTRY_TENANT=${TENANT}\\n`)); assert.match(e, /^MA_LLM_URL=/m); }],
+]) {
+  test(`.env rewrite: ${why}`, async () => {
+    const c = await fakeConsole({ existing: [lab] }); const s = setup({ envFile: envText });
+    try { const r = await run(common(c, s, ['--apply'])); assert.equal(r.code, 0, r.all); check(fs.readFileSync(s.env, 'utf8')); } finally { await c.close(); }
+  });
+}
+
+test('a pre-existing world-readable .env ends up mode 600 and is never briefly left readable with the keys in it (the file is replaced, not edited in place)', async () => {
+  const c = await fakeConsole({ existing: [lab] }); const s = setup(); fs.chmodSync(s.env, 0o644); const inodeBefore = fs.statSync(s.env).ino;
+  try { const r = await run(common(c, s, ['--apply'])); assert.equal(r.code, 0, r.all); assert.equal(fs.statSync(s.env).mode & 0o777, 0o600); assert.notEqual(fs.statSync(s.env).ino, inodeBefore, 'written to a new 600 file and renamed over the old one'); } finally { await c.close(); }
+});
+
+test('a connection reset on the second create still says the first key was created and that a re-run reuses it', async () => {
+  const c = await fakeConsole({ existing: [lab], resetSecond: true }); const s = setup();
+  try {
+    const r = await run(common(c, s, ['--apply'])); assert.notEqual(r.code, 0); noSecrets(r.all);
+    assert.match(r.all, /lab-meridian-llm-key created/i); assert.match(r.all, /re-run/i); assert.match(r.all, /unchanged/i);
+    assert.equal(fs.readFileSync(s.env, 'utf8'), `MA_REGISTRY_TENANT=${TENANT}\nMA_DEMO_USERNAME=demouser\nOTHER=keep-me\n`);
+  } finally { await c.close(); }
+});
+
+test('the dry run creates no backup directory and warns when the provider key file is readable by others', async () => {
+  const c = await fakeConsole({ existing: [lab] }); const s = setup(); fs.chmodSync(s.kf, 0o644);
+  try { const r = await run(common(c, s)); assert.equal(r.code, 0, r.all); assert.ok(!fs.existsSync(s.backups)); assert.match(r.all, /readable by (group|others)|chmod 600/i); noSecrets(r.all); } finally { await c.close(); }
 });

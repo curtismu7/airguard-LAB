@@ -18,6 +18,7 @@ import path from 'node:path';
 import http from 'node:http';
 import https from 'node:https';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import { parseEnv } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
@@ -44,6 +45,20 @@ function parseArgs(argv) {
 }
 const fail = (msg) => { console.error(`create-llm-keys: ${msg}`); process.exit(1); };
 const readEnv = (file) => { try { return parseEnv(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+
+// The provider key travels in the create body, and TLS to the console is NOT verified (a self-signed certificate on a loopback listener). So the console must be provably this
+// machine: a loopback address, or the default name local.procyon.ai only when EVERY address it resolves to is loopback. Anything else is refused before any file is read.
+const LOOPBACK = /^(127(\.\d{1,3}){3}|::1|\[::1\]|localhost)$/;
+export async function assertLoopbackConsole(base, lookup = (h) => dns.lookup(h, { all: true })) {
+  let u; try { u = new URL(base); } catch { throw new Error(`--console-base is not a URL`); }
+  if (LOOPBACK.test(u.hostname)) return;
+  if (u.protocol === 'https:' && u.hostname === 'local.procyon.ai') {
+    const addrs = (await lookup(u.hostname)).map((a) => a.address);
+    if (addrs.length && addrs.every((a) => a === '::1' || /^127\./.test(a))) return;
+    throw new Error(`the console name ${u.hostname} does not resolve to loopback only (${addrs.join(', ') || 'no address'}): refusing to send the provider key over unverified TLS to it`);
+  }
+  throw new Error(`--console-base must be a loopback address (or https://local.procyon.ai resolving to loopback): refusing to send the provider key to ${u.hostname}`);
+}
 
 // ---- the console API (the local desktop app's listener; a self-signed certificate, so it is verified by being loopback and by name) ----
 function consoleRequest(base, method, urlPath, body) {
@@ -76,7 +91,10 @@ function gatewayUrlOf(o) {
   catch { return fail('the gateway URL is not a URL'); }
 }
 
-const sameSpec = (existing, want) => existing?.Spec?.Provider === 'anthropic' && JSON.stringify(existing?.Spec?.Scopes?.Elems ?? []) === JSON.stringify(['llm']) && existing?.Spec?.RPMLimit === want.rpm;
+// An existing key is reused only when it is what this script would have created: provider, scope, limits, budget, ONE allowed model, not revoked, not expired, same custodian.
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const sameSpec = (e, want, { model, userRef, now = Date.now() }) => { const sp = e?.Spec ?? {}; return sp.Provider === 'anthropic' && same(sp.Scopes?.Elems ?? [], ['llm']) && sp.RPMLimit === want.rpm && sp.TPMLimit === TPM && sp.BudgetUSD === want.budget && sp.BudgetDuration === 'monthly'
+  && same(sp.AllowedModels?.Elems ?? [], [model]) && sp.Revoked !== true && Date.parse(sp.NotAfter) > now && sp.UserRef?.RefKind === userRef.RefKind && sp.UserRef?.RefID === userRef.RefID; };
 
 function bodyFor(k, { realKey, userRef, model, expiry }) {
   return {
@@ -86,18 +104,26 @@ function bodyFor(k, { realKey, userRef, model, expiry }) {
 }
 
 function setEnvLines(file, pairs) {
-  const lines = fs.readFileSync(file, 'utf8').split('\n'); const done = new Set();
-  const out = lines.map((l) => { const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=/.exec(l); if (m && Object.hasOwn(pairs, m[1]) && !done.has(m[1])) { done.add(m[1]); return `${m[1]}=${pairs[m[1]]}`; } return l; });
+  const text = fs.readFileSync(file, 'utf8'); const eol = text.includes('\r\n') ? '\r\n' : '\n'; const seen = new Set();
+  const out = [];
+  for (const l of text.split(/\r?\n/)) {
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(l);
+    if (m && Object.hasOwn(pairs, m[1])) { if (seen.has(m[1])) continue; seen.add(m[1]); out.push(`${m[1]}=${pairs[m[1]]}`); } else out.push(l);   // a later duplicate would win in dotenv, so it is dropped
+  }
   while (out.length && out[out.length - 1] === '') out.pop();
-  for (const [k, v] of Object.entries(pairs)) if (!done.has(k)) out.push(`${k}=${v}`);
-  fs.writeFileSync(file, `${out.join('\n')}\n`, { mode: 0o600 }); fs.chmodSync(file, 0o600);
+  for (const [k, v] of Object.entries(pairs)) if (!seen.has(k)) out.push(`${k}=${v}`);
+  const tmp = `${file}.tmp-${process.pid}`;   // a new file created at 600 and renamed over the old one: the keys are never in a readable file, and an interrupted write cannot truncate the .env
+  fs.writeFileSync(tmp, `${out.join(eol)}${eol}`, { mode: 0o600, flag: 'wx' }); fs.chmodSync(tmp, 0o600); fs.renameSync(tmp, file);
 }
 
 async function main() {
   let o; try { o = parseArgs(process.argv.slice(2)); } catch (e) { return fail(e.message); }
+  try { await assertLoopbackConsole(o.consoleBase); } catch (e) { return fail(e.message); }
+  if (!/^[\w.:-]{1,80}$/.test(o.model)) return fail('--model must be a plain model name (letters, digits, dot, dash, colon, underscore)');
   const labEnv = readEnv(o.envFile); if (!labEnv) return fail(`cannot read the lab .env at ${o.envFile}`);
   const tenant = labEnv.MA_REGISTRY_TENANT; if (!tenant) return fail(`MA_REGISTRY_TENANT is not set in ${o.envFile} (the Privilege environment id)`);
   const [keyVar, realKey] = pickProviderKey(o.keyFile, o.keyVar);
+  if (fs.statSync(o.keyFile).mode & 0o077) console.error(`warning: ${o.keyFile} is readable by group or others: chmod 600 it`);
   const gateway = gatewayUrlOf(o);
   const expiry = o.expiry ?? new Date(Date.now() + 90 * 86_400_000).toISOString().replace(/T.*$/, 'T00:00:00.000Z');
 
@@ -108,12 +134,12 @@ async function main() {
   const userRef = existing.get(o.custodianFrom)?.Spec?.UserRef;
   if (!userRef) return fail(`no custodian to copy: the key ${o.custodianFrom} was not found (or has no UserRef); pass --custodian-from <an existing key of yours>`);
 
-  const plan = KEYS.map((k) => { const have = existing.get(k.name); return { ...k, have, action: !have ? 'create' : sameSpec(have, k) ? 'reuse' : 'differs' }; });
+  const plan = KEYS.map((k) => { const have = existing.get(k.name); return { ...k, have, action: !have ? 'create' : sameSpec(have, k, { model: o.model, userRef }) ? 'reuse' : 'differs' }; });
   console.log(`${o.apply ? 'APPLY' : 'dry run (nothing is created or written; add --apply)'}: tenant ${tenant.slice(0, 8)}…, ${listed.json.AgentAccessKeys.length} keys exist`);
   console.log(`Anthropic key: variable ${keyVar} in ${o.keyFile}, ${realKey.length} chars (the value is never shown)`);
   console.log(`gateway URL: ${gateway}; model: ${o.model}; custodian copied from: ${o.custodianFrom}; expiry: ${expiry.slice(0, 10)}`);
   for (const p of plan) {
-    if (p.action === 'differs') console.log(`  ${p.name}: already exists and its Spec differs (provider, scope or RPM): not touched, the run stops`);
+    if (p.action === 'differs') console.log(`  ${p.name}: already exists and differs from what this script would create (provider, scope, limits, budget, model, revoked, expired or custodian): not touched, the run stops`);
     else if (p.action === 'reuse') console.log(`  ${p.name} (${p.for}): already exists with the same Spec: will be reused, not touched`);
     else console.log(`  ${p.name} (${p.for}): create, scope llm, anthropic, RPM ${p.rpm}, TPM ${TPM}, budget $${p.budget} a month`);
   }
@@ -123,23 +149,26 @@ async function main() {
 
   fs.mkdirSync(o.backupDir, { recursive: true, mode: 0o700 });
   const backup = path.join(o.backupDir, `airguard-lab.env.${new Date().toISOString().replace(/[:.]/g, '-')}`);
-  fs.copyFileSync(o.envFile, backup); fs.chmodSync(backup, 0o600);
+  fs.writeFileSync(backup, fs.readFileSync(o.envFile), { mode: 0o600, flag: 'wx' });
   const virtual = {}; const created = [];
-  for (const p of plan) {
-    let key = p.have;
-    if (p.action === 'create') {
-      const r = await consoleRequest(o.consoleBase, 'POST', base, bodyFor(p, { realKey, userRef, model: o.model, expiry }));
-      if (r.status < 200 || r.status > 299) { console.error(`${created.map((n) => `${n} created`).join('; ') || 'nothing created'}; ${p.name} failed (HTTP ${r.status}, not created). The .env is unchanged. Fix the cause and re-run: the key already created is reused.`); process.exit(1); }
-      created.push(p.name); key = r.json;
-      console.log(`  created ${p.name}`);
+  const state = () => `${created.length ? created.map((n) => `${n} created`).join('; ') : 'nothing created'}; the .env is unchanged`;
+  try {
+    for (const p of plan) {
+      let key = p.have;
+      if (p.action === 'create') {
+        const r = await consoleRequest(o.consoleBase, 'POST', base, bodyFor(p, { realKey, userRef, model: o.model, expiry }));
+        if (r.status < 200 || r.status > 299) { console.error(`${state()}; ${p.name} failed (HTTP ${r.status}, not created). Fix the cause and re-run: a key already created is reused.`); process.exit(1); }
+        created.push(p.name); key = r.json;
+        console.log(`  created ${p.name}`);
+      }
+      let vk = key?.Spec?.VirtualKey;
+      if (!vk) { const g = await consoleRequest(o.consoleBase, 'GET', `${base}/default/${encodeURIComponent(p.name)}`); vk = g.json?.Spec?.VirtualKey; }
+      if (!vk) { console.error(`${state()}; ${p.name}: the console returned no virtual key. Re-run to read it back.`); process.exit(1); }
+      virtual[p.envName] = vk;
     }
-    let vk = key?.Spec?.VirtualKey;
-    if (!vk) { const g = await consoleRequest(o.consoleBase, 'GET', `${base}/default/${encodeURIComponent(p.name)}`); vk = g.json?.Spec?.VirtualKey; }
-    if (!vk) { console.error(`${p.name}: the console returned no virtual key. The .env is unchanged; re-run to read it back.`); process.exit(1); }
-    virtual[p.envName] = vk;
-  }
-  setEnvLines(o.envFile, { MA_LLM_URL: gateway, MA_LLM_MODEL: o.model, ...virtual });
+    setEnvLines(o.envFile, { MA_LLM_URL: gateway, MA_LLM_MODEL: o.model, ...virtual });
+  } catch (e) { console.error(`${state()}; stopped: ${String(e.message).slice(0, 160)}. Re-run: a key already created is reused.`); process.exit(1); }
   console.log(`wrote MA_LLM_URL, MA_LLM_MODEL, ${KEYS.map((k) => k.envName).join(', ')} to ${o.envFile} (mode 600; the previous file is saved at ${backup})`);
   console.log('Next: wait about 4 minutes for the gateway, then save both keys in Bitwarden: export BW_SESSION=$(bw unlock --raw); bash ~/Development/bw-airguard-llm-keys.sh --dry-run; then without --dry-run.');
 }
-main().catch((e) => fail(e.message));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((e) => fail(e.message));
