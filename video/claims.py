@@ -8,7 +8,7 @@ right after the run and stops with a clear reason (or, in a rehearsal, reports t
 
 The expectations come from the lab's own catalog (data/usecases.json expectedOutcome) and the caption wording: MA3 DENY_429 -> refusal, MA7 DENY -> refusal, MA4 PERMIT_THEN_DENY -> permit_then_refusal, MA6 -> hold (its caption:
 "the approval goes to a person by CIBA"), PERMIT scenes -> permit, MA9 GUIDED_DEMO -> no claim about a decision.
-Decision points in this lab: the Authorize decision and the gateway check (their verdict ok = allowed, deny = refused, obligation = a hold).
+Decision points in this lab: the Authorize decision and the gateway check (their verdict ok = allowed, deny = refused, obligation = a hold); in MA4\'s Real A2A leg, the partner\'s answer and the refused call (see _is_decision).
 """
 DECISION_KINDS = ("authorize-decision", "gateway-check")
 HOLD_KINDS = ("ciba-authorize", "ciba-poll")
@@ -23,9 +23,18 @@ SAYS = {"permit": "an allowed call and no refusal", "refusal": "a refusal that n
 
 def _ran(h): return isinstance(h, dict) and h.get("source") != "not-run" and h.get("verdict") != "skip"
 
+def _is_decision(h):
+    """A decision hop: the Authorize decision and the gateway check, and, for MA4's Real A2A leg (2026-12-01), the partner's answer (an allowed decision, only when it answered: a failed call is not a refusal)
+    and the refused call (a2a-mismatch-probe). The A2A kinds count only from a REAL run: the Mock engine writes a deny hop of the same kind, and a Mock hop never satisfies a Real claim."""
+    kind = h.get("kind")
+    if kind in DECISION_KINDS: return True
+    if h.get("source") != "real": return False
+    if kind == "a2a-protocol-message": return h.get("verdict") == "ok"
+    return kind == "a2a-mismatch-probe" and h.get("verdict") in ("ok", "deny")
+
 def observed(hops):
     hops = [h for h in (hops or []) if _ran(h)]
-    dec = [h for h in hops if h.get("kind") in DECISION_KINDS]
+    dec = [h for h in hops if _is_decision(h)]
     refused = [h for h in dec if h.get("verdict") == "deny"]
     allowed = [h for h in dec if h.get("verdict") == "ok"]
     held = any(h.get("kind") in HOLD_KINDS for h in hops) or any(h.get("verdict") == "obligation" for h in dec)

@@ -24,7 +24,7 @@ import { NEEDS_ACCOUNTS, toolArgs } from './realGate.js';
 import { cibaConfigured } from './ciba.js';
 import { liveSettingsFor } from './settings.js';
 import { listKeys as listRegistryKeys, registryConfig } from './registry.js';
-import { a2aConfig } from './a2a.js';
+import { a2aConfig, refusedCall } from './a2a.js';
 import { siemConfig, findEvidence, SIEM_INDEX } from './siem.js';
 import { situationOf } from './situations.js';
 import { cleanFree } from './credentials.js';
@@ -414,9 +414,8 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
         }
         push({ kind: 'a2a-protocol-message', label: "A2A: the partner agent answered through the gateway", from: 'agent', to: 'a2a', verdict: 'ok', traceparent: tp(),
           response: { reply: replyText } });
-        // The story's second act (the mismatch probe) is the lab's own teaching hop, labelled as such.
-        push({ kind: 'a2a-mismatch-probe', label: "Mismatch probe [LAB]: the same key asking for a different app — refused", from: "agent", to: "a2a", verdict: "deny", traceparent: tp(),
-          note: "this probe is the lab's own instruction (the catalog's PERMIT_THEN_DENY); the real leg above is the permit" });
+        // The story's second act is a REAL call: the same message with a deliberately invalid credential. The hop records the gateway's own answer (refusedCall in a2a.js), never a verdict the lab writes.
+        push({ kind: 'a2a-mismatch-probe', from: 'agent', to: 'a2a', traceparent: tp(), ...(await refusedCall(fetchImpl, acfg.url)) });
         push({ kind: 'agent-reply', label: "Agent reply: the partner agent's answer, relayed", from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(),
           response: { reply: replyText } });
         const env4 = runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: 'REAL_PERMIT', reply: { who: 'Agent', text: replyText ?? 'The partner agent answered (see the hops).' }, gatewayTrace: [] });
