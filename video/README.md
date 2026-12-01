@@ -47,7 +47,7 @@ The first page of a published video is its title (rule 29). `take.py` cuts each 
 
 | Length | Target | Scenes | Speed | Reel step | Opening |
 |---|---|---|---|---|---|
-| `short` | 1:30 | MA1 (a permit), MA3 (a refusal with its reason), MA6 (a person approves big money) | faster (x0.67) | skipped | `opening-short` |
+| `short` | 1:30 Mock, about 2:15 Real (target 125 s net since the readable-holds change) | MA1 (a permit), MA3 (a refusal with its reason), MA6 (a person approves big money) | faster (x0.67) | skipped | `opening-short` |
 | `medium` | 5:00 | MA1, MA2, MA3, MA6, MA7, MA10 (front door, LLM keys, budget refusal, human approval, the attack, keys that never touch the agents) | normal | yes | the usual one |
 | `full` | 11:30 (Real) | all eleven | normal | yes | the usual one |
 
