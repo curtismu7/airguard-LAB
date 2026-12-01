@@ -293,7 +293,8 @@ def main():
                 else: result.setdefault("basis_chips", []).append(dict(kind=basis["kind"], source=basis.get("source"), title=title[:60]))
             page.evaluate("o => window.__cm.cap(o)", dict(n=n if n is not None else count["n"], total=total if total is not None else TOTAL, title=title, text=text, target=target, lines=lines, prefer=prefer, spot=bool(SPOTLIGHT and target), basis=basis))
             snap(f"step-{count['n']:02d}")
-            hold_s = max((secs if secs is not None else hold_bubble(page, text, lines)) * HOLD, read_floor_bubble(page, text, lines))   # a speed shortens the padding, never the reading time
+            base_s = secs if secs is not None else hold_bubble(page, text, lines)
+            hold_s = max(base_s * HOLD, min(read_floor_bubble(page, text, lines), base_s))   # Faster shortens the padding, never the reading time; the floor never lengthens past the Normal hold (hold.js holdMs)
             acct["hold"] += hold_s
             if STILLS and not live["on"]: still(hold_s)   # captured, not waited out
             else: page.wait_for_timeout(int(hold_s * 1000 * (0.04 if REHEARSE else 1)))
@@ -307,7 +308,7 @@ def main():
             snap(name)
             slide_s = _hold_slide(page, payload)   # the shared formula (ceiling 15 s at Normal)
             if payload.get("style") == "compare": slide_s = max(slide_s, 8.0)   # the shared formula counts only the lead and verdict; the two sides need reading time too (still under the 15 s cap)
-            slide_s = max(slide_s * HOLD, read_floor_slide(page, payload))   # at this length's speed, but never below the reading time
+            slide_s = max(slide_s * HOLD, min(read_floor_slide(page, payload), slide_s))   # at this length's speed, but Faster never goes below the reading time (capped at the Normal hold, as hold.js holdMs)
             acct["hold"] += slide_s
             if STILLS and not live["on"]:
                 still(slide_s)

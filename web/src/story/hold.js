@@ -4,7 +4,8 @@
 // Normal speed is an EXACT match of the video's hold() and hold_slide():
 //   bubble: max(5.0, words x 0.30 + 2.2) seconds, or the step's own fixed seconds (a prompt step holds 4.5 or 5.0)
 //   slide : min(15.0, max(6.0, words x 0.25 + 3.0)) seconds   (ceiling 10 s until 2026-11-30, when the owner relaxed it to 15 s so a slide can be read: docs/specs/2026-11-30-readable-holds.md)
-// Reading floor: no speed multiplier takes a hold below words x 60 / READ_WPM_MAX seconds (Faster shortens the padding, never the reading time).
+// Reading floor: Faster never takes a hold below words x 60 / READ_WPM_MAX seconds, or below the Normal hold when that is shorter (Faster shortens the
+// padding, never the reading time). It never lengthens Normal or Slower: text too long for its Normal hold is a wording problem (unreadable()).
 // "words" is Python's str.split(): runs of whitespace separate words.
 
 export const SLIDE_MAX_SECS = 15.0;
@@ -28,7 +29,7 @@ export function slideHold(slide) {
   return Math.min(SLIDE_MAX_SECS, Math.max(6.0, slideWords(slide) * 0.25 + 3.0));
 }
 
-// The least time the words need at READ_WPM_MAX. holdMs never goes below it.
+// The least time the words need at READ_WPM_MAX. holdMs caps it at the hold itself. A step with its own fixed seconds (a prompt step) has no floor.
 export const readFloorSecs = (wordCount) => (Math.max(0, wordCount || 0) * 60) / READ_WPM_MAX;
 export const wordsPerMinute = (wordCount, secs) => (secs > 0 ? (wordCount * 60) / secs : Infinity);
 
@@ -52,4 +53,5 @@ export function unreadable(doc) {
 }
 
 export const speedFactor = (name) => (name in SPEEDS ? SPEEDS[name] : 1);
-export const holdMs = (secs, speed = 'normal', floorSecs = 0) => Math.round(Math.max(secs * speedFactor(speed), floorSecs || 0) * 1000);
+// The floor is capped at the hold itself, so it only ever limits Faster: Normal and its 15 s ceiling, and Slower, are the plain formula.
+export const holdMs = (secs, speed = 'normal', floorSecs = 0) => Math.round(Math.max(secs * speedFactor(speed), Math.min(floorSecs || 0, secs)) * 1000);

@@ -65,13 +65,14 @@ class ReadingFloor(unittest.TestCase):
         console.log(JSON.stringify({
           floor: [0, 40, 110].map((n) => readFloorSecs(n)),
           slideWords: slideWords(slide(40)), bubbleWords: bubbleWords('a b', ['c d']),
-          faster: holdMs(8.2, 'faster', readFloorSecs(40)),
+          faster: holdMs(13, 'faster', readFloorSecs(40)), capped: holdMs(8.2, 'faster', readFloorSecs(40)),
           bad: unreadable({ slides: { ok: slide(40), long: slide(90) }, steps: {} }).map((x) => x.key),
         }));"""
         got = json.loads(node(code))
         self.assertEqual(got["floor"], [0, 40 * 60 / 220, 30.0])
         self.assertEqual((got["slideWords"], got["bubbleWords"]), (41, 3))   # the lead + the verdict; text + lines with the video's no-space quirk
-        self.assertEqual(got["faster"], round(40 * 60 / 220 * 1000))
+        self.assertEqual(got["faster"], round(40 * 60 / 220 * 1000))   # Faster is held at the reading time, not at 13 x 0.67
+        self.assertEqual(got["capped"], 8200)   # the floor never lengthens past the Normal hold (a text too long for its hold is a wording problem)
         self.assertEqual(got["bad"], ["long"])
 
 class Payload(unittest.TestCase):
