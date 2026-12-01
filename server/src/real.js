@@ -186,6 +186,13 @@ async function cibaPoll({ envId, clientId, clientSecret, authReqId, fetchImpl, t
   return { ok: r.ok, error: r.ok ? null : (j.error ?? `HTTP ${r.status}`), tokens: r.ok ? j : null };
 }
 
+// The vendored hop catalog (shared hop-detail, edit the shared copy first) describes llm-plan as "a scripted intent match (mock)", which is true for the Mock engine and false for a
+// real call, and has no entry for llm-call. A REAL hop of these two kinds carries its own explanation here until the shared catalog has real wording.
+const REAL_HOP_TEXT = {
+  'llm-plan': { title: 'Agent: LLM plan (real call)', fact: 'a real model proposes a tool', spec: { none: true, why: 'The agent asks a real model, through the Privilege AI gateway and a virtual key, which tool to call. It never sees or holds an OAuth token: the model proposes, policy decides. This is a real call to the gateway, so its status, model and token usage are the gateway\'s.', failure: 'Treating the model\'s choice as permission. A prompt can steer any model, so the decision has to come from the policy and the gateway, not from the plan.' } },
+  'llm-call': { title: 'LLM call through the gateway (real)', fact: 'the gateway answered, or refused the key\'s limit', spec: { none: true, why: 'A real call to the Privilege AI gateway\'s LLM route with the capped virtual key. The key carries its own rate limit; when the limit is reached the gateway refuses the call itself, with its own status and reason, before any model is asked. An answered call is allowed; a refusal is shown only when the gateway sent one.', failure: 'Limiting spend in the agent\'s own code. A runaway loop is stopped at the gateway, per key, so the limit holds whatever the agent does.' } },
+};
+
 export function createReal({ config = { problem: 'not configured' }, missing = FULL_REQUIRED, wanted = false, fetchImpl = (...a) => globalThis.fetch(...a), timeoutMs = TIMEOUT_MS, maxBytes = MAX_BODY_BYTES, now = Date.now, gatewayFetch } = {}) {
   const configured = () => !config.problem;
   const sessions = new Map(); // workspace id -> { accessToken, claims, idClaims, expiresAt, steps }
@@ -293,7 +300,7 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
   const runEnvelope = ({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome, reply, gatewayTrace, extra = {} }) => ({
         schema: 'meridian-air-run/1', mode: 'live', kind: 'real', useCase: { id: uc.id, track: uc.track, title: uc.title, maturity: uc.maturity, flag: uc.flag }, vertical,
         expectedOutcome: uc.expectedOutcome, real: { level: 'full', tool }, labSimulated: false, computed: false, persona: null, outcome, matchesExpected: null, reply, gatewayTrace,
-        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); return shortTitle ? { ...e, title: shortTitle } : e; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
+        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); const own = h.source === 'real' ? REAL_HOP_TEXT[h.kind] : null; const t = own ? { ...e, ...own } : e; return shortTitle ? { ...t, title: shortTitle } : t; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
         narration: reply?.text ?? '', ...extra });
 
   // One Real run of a use case the gate let through. session: the workspace's sign-in. Never throws for a refusal by PingOne or the gateway (those

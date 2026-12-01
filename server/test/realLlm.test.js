@@ -212,3 +212,15 @@ test('llmCall: the model shown is the one the gateway named, never the configure
   const noModel = async () => new Response(JSON.stringify({ content: [{ type: 'text', text: 'hi' }], usage: {} }), { status: 200, headers: { 'content-type': 'application/json' } });
   const r = await llmCall(noModel, cfg, KEY); assert.equal(r.kind, 'answer'); assert.equal(r.model, null);
 });
+
+test('the Real LLM hops carry their own explanation: the vendored catalog text for llm-plan says the model is a scripted mock, which is false for a real call', async () => {
+  await withLlm(async (url) => {
+    const plan = (await go(url, 'MA2')).hops.find((h) => h.kind === 'llm-plan');
+    assert.equal(plan.verdict, 'ok'); assert.doesNotMatch(JSON.stringify([plan.title, plan.fact, plan.spec]), /mock|scripted/i); assert.match(plan.spec.why, /real call/i);
+  });
+  await withLlm(async (url) => {
+    const calls = (await go(url, 'MA3')).hops.filter((h) => h.kind === 'llm-call');
+    assert.ok(calls.length >= 3);
+    for (const h of calls) { assert.notEqual(h.title, 'llm-call', 'a readable title, not the raw kind'); assert.ok(h.spec?.why, 'an explanation'); assert.doesNotMatch(JSON.stringify([h.title, h.fact, h.spec]), /mock|scripted/i); }
+  });
+});
