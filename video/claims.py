@@ -25,11 +25,12 @@ def _ran(h): return isinstance(h, dict) and h.get("source") != "not-run" and h.g
 
 def _is_decision(h):
     """A decision hop: the Authorize decision and the gateway check, and, for MA4's Real A2A leg (2026-12-01), the partner's answer (an allowed decision, only when it answered: a failed call is not a refusal)
-    and the refused call (a2a-mismatch-probe). The A2A kinds count only from a REAL run: the Mock engine writes a deny hop of the same kind, and a Mock hop never satisfies a Real claim."""
+    and the refused call (a2a-mismatch-probe); for MA3 (2026-12-01) the calls of the Real LLM loop (llm-call). These kinds count only from a REAL run: the Mock engine writes a deny hop of the same kind, and a Mock hop never satisfies a Real claim."""
     kind = h.get("kind")
     if kind in DECISION_KINDS: return True
     if h.get("source") != "real": return False
     if kind == "a2a-protocol-message": return h.get("verdict") == "ok"
+    if kind == "llm-call": return h.get("verdict") in ("ok", "deny")   # MA3 (2026-12-01): a call of the Real loop on the capped key; deny only when the gateway answered 429
     return kind == "a2a-mismatch-probe" and h.get("verdict") in ("ok", "deny")
 
 def observed(hops):
@@ -56,7 +57,7 @@ def check(scene, hops):
     o = observed(hops); saw = _saw(o); expected = SAYS[claim]
     need = REQUIRES.get(str(scene).upper())
     if need:
-        have = {h.get("kind") for h in (hops or []) if _ran(h)}
+        have = {h.get("kind") for h in (hops or []) if _ran(h) and (h.get("kind") != "llm-plan" or h.get("source") == "real")}   # a Mock llm-plan never backs a Real caption
         missing = [k for k in need if k not in have]
         expected = f"{expected} and the hop(s) it rests on ({', '.join(need)})"
         if missing: return False, expected, f"{saw}; no {', '.join(missing)} hop in the run"

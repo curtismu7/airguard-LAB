@@ -3,6 +3,7 @@ import { startHttpServer, createApp } from './app.js';
 import { allPassed, runChecks } from './doctor.js';
 import { assertBindAllowed, bindHost, isLoopbackHost, liveRefusal, resolvePort } from './safety.js';
 import { siemConfig } from './siem.js';
+import { llmConfig } from './llm.js';
 import { registryConfig } from './registry.js';
 import { a2aConfig } from './a2a.js';
 import { defaultMode, deployModeFrom, modeFrom } from './config.js';
@@ -65,6 +66,12 @@ const a2aCfg = a2aConfig(liveSettings);
 if (a2aCfg.ok) {
   const a2aHost = new URL(a2aCfg.url).hostname;
   if (!isLoopbackHost(a2aHost)) guard.allowHost(a2aHost);
+}
+// MA2 and MA3's LLM route (optional): the owner's Privilege AI gateway (MA_LLM_URL). Same opt-in shape: the host is allowed only when configured.
+const llmCfg = llmConfig(liveSettings);
+if (llmCfg.ok) {
+  const llmHost = new URL(llmCfg.url).hostname;
+  if (!isLoopbackHost(llmHost)) guard.allowHost(llmHost);
 }
 // The llama.cpp brain (Step 2, owner opt-in): one origin from MA_BRAIN_URL, loopback or host.docker.internal only. Loopback is already allowed; from Docker the
 // netguard allows host.docker.internal and nothing else. Unset or invalid: no brain, and the page offers Scripted only.

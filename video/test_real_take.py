@@ -111,6 +111,28 @@ class A2aClaims(unittest.TestCase):
         met, _, saw = claims.check("MA4", [self.ANSWER, dict(self.REFUSED, verdict="ok", decision_reason=None)])
         self.assertFalse(met)
 
+class LlmClaims(unittest.TestCase):
+    """MA3 (2026-12-01): "a refusal that names its reason" rests on the Real LLM loop: the gateway's own 429 on the capped key. MA2: its llm-plan hop must be a real, answered call."""
+    OK = lambda n: hop(n, "llm-call", verdict="ok", source="real")
+    DENY = hop(3, "llm-call", verdict="deny", source="real", decision_reason="the gateway refused it: HTTP 429, tokens_rate_limit_exceeded")
+    def test_calls_answered_then_the_gateways_429_is_the_claim(self):
+        met, expected, saw = claims.check("MA3", [hop(1, "llm-call", source="real"), hop(2, "llm-call", source="real"), self.DENY])
+        self.assertTrue(met, saw)
+    def test_no_refusal_or_no_reason_or_a_skip_or_a_mock_hop_is_not_the_claim(self):
+        self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), hop(2, "llm-call", source="real")])[0])
+        self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), dict(self.DENY, decision_reason=None)])[0])
+        self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), dict(self.DENY, verdict="skip", source="not-run")])[0])
+        self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), dict(self.DENY, source="mock")])[0])
+    def test_the_recorders_projection_keeps_the_reason(self):
+        raw = {"n": 3, "kind": "llm-call", "verdict": "deny", "source": "real", "decision_reason": "x", "response": {"status": 429, "body": {"error": "the gateway refused it: HTTP 429, tokens_rate_limit_exceeded"}}}
+        ok = {"n": 2, "kind": "llm-call", "verdict": "ok", "source": "real", "response": {"status": 200, "body": {"model": "m"}}}
+        self.assertTrue(claims.check("MA3", [proof_inputs.compact_hop(ok), proof_inputs.compact_hop(raw)])[0])
+    def test_ma2_needs_a_real_answered_llm_plan_hop_not_a_skipped_one(self):
+        chain = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(9, "agent-reply")]
+        self.assertTrue(claims.check("MA2", chain + [hop(3, "llm-plan", source="real")])[0])
+        self.assertFalse(claims.check("MA2", chain + [hop(3, "llm-plan", verdict="skip", source="not-run")])[0])
+        self.assertFalse(claims.check("MA2", chain + [hop(3, "llm-plan", source="mock")])[0], "a Mock llm-plan never backs a Real caption")
+
 class SceneHops(unittest.TestCase):
     CHAIN = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(9, "agent-reply")]
     def test_a_caption_that_rests_on_a_distinctive_hop_needs_that_hop(self):

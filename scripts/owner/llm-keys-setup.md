@@ -38,8 +38,8 @@ Wait about **4 minutes** before testing: policy and app changes take that long t
    - `MA_LLM_KEY=` and `MA_LLM_KEY_LIMITED=` from the two keys
 2. Paste each key once: a doubled key is refused as `invalid virtual key`.
 3. Save them in Bitwarden (global rule 14), values read from the `.env` at run time, never printed:
-   `export BW_SESSION=$(bw unlock --raw)` then `bash ~/Development/bw-meridian-air-llm-keys.sh --dry-run`, then without `--dry-run`.
-   Items: `Meridian Air LAB - LLM key lab-meridian-llm-key (<your user>)` and `Meridian Air LAB - LLM key lab-meridian-llm-limited-key (<your user>)`.
+   `export BW_SESSION=$(bw unlock --raw)` then `bash ~/Development/bw-airguard-llm-keys.sh --dry-run`, then without `--dry-run`.
+   Items: `AirGuard Airlines LAB - LLM key lab-meridian-llm-key (<your user>)` and `AirGuard Airlines LAB - LLM key lab-meridian-llm-limited-key (<your user>)`.
 
 ## Check it (read-only for the lab; one cheap call each)
 Tell the agent when the values are in. It runs a rehearsal that makes one normal call and a short loop on the capped key, and pastes the claims table. Expected: MA2 shows an

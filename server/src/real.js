@@ -25,6 +25,7 @@ import { cibaConfigured } from './ciba.js';
 import { liveSettingsFor } from './settings.js';
 import { listKeys as listRegistryKeys, registryConfig } from './registry.js';
 import { a2aConfig, refusedCall, sseBlocks } from './a2a.js';
+import { llmConfig, llmCall, llmPlanHop, llmLoop } from './llm.js';
 import { siemConfig, findEvidence, SIEM_INDEX } from './siem.js';
 import { situationOf } from './situations.js';
 import { cleanFree } from './credentials.js';
@@ -434,6 +435,22 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
         const env4 = runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: 'REAL_PERMIT', reply: { who: 'Agent', text: replyText ?? 'The partner agent answered (see the hops).' }, gatewayTrace: [] });
         return env4;
       }
+      // MA3's Real path (owner, 2026-12-01): "budgets and rate limits" is the Privilege LLM key's own limit. With the capped key configured (MA_LLM_KEY_LIMITED, a deliberately low RPM) the lab
+      // sends a short bounded loop of real LLM calls through the Privilege AI gateway and records what the gateway answered; the refusal hop exists only when the gateway answered 429. Without
+      // the capped key this scene runs the generic MCP path as before (and its refusal claim stays unmet, so a Real take is refused).
+      if (uc.id === 'MA3') {
+        const lcfg = llmConfig(liveSettingsFor());
+        if (lcfg.ok && lcfg.limitedOk) {
+          const loop = await llmLoop(fetchImpl, lcfg);
+          for (const h of loop) push({ from: 'agent', to: 'llm', traceparent: tp(), ...h });
+          const refusedAt = loop.findIndex((h) => h.verdict === 'deny');
+          const stopped = loop.find((h) => h.verdict === 'skip');
+          const text = refusedAt >= 0 ? `The gateway answered ${refusedAt} call${refusedAt === 1 ? '' : 's'} and refused call ${refusedAt + 1}: ${loop[refusedAt].decision_reason}.`
+            : stopped ? `The LLM call did not complete: ${stopped.note}` : `The gateway answered all ${loop.length} calls; the capped key did not limit.`;
+          push({ kind: 'agent-reply', label: "Agent reply: what the gateway answered to the loop", from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(), response: { reply: text } });
+          return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: refusedAt >= 0 ? 'REAL_DENY' : stopped ? 'REAL_TOOL_ERROR' : 'REAL_PERMIT', reply: { who: 'Agent', text }, gatewayTrace: [] });
+        }
+      }
       // MA5's Real path: the badge is the owner's Privilege Agent Registry, read live over the local
       // console API. The hops show the read and the badge fields (name, scopes, custodian, expiry —
       // key material only as a hash; the console returns the value unredacted and the lab never does).
@@ -596,6 +613,12 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
     // MA11's SIEM marker rides in the first string tool argument on the Real path too: the gateway logs the
     // arguments it forwarded, its verdict streams to the SIEM, and the lab's read-only search then matches by marker.
     if (uc.id === 'MA11' && traceId) args.marker = `meridian-air-${String(traceId).replace(/[^0-9a-f]/gi, '').slice(0, 12)}`;
+    // MA2's llm-plan hop (owner, 2026-12-01): when the LLM route is configured, one real call with the normal key; "the model proposes, policy decides", so it comes before the tool call.
+    // A refused or unreachable LLM call is said as it was (a not-run hop with the reason) and the tool call still runs.
+    if (uc.id === 'MA2') {
+      const lcfg = llmConfig(liveSettingsFor());
+      if (lcfg.ok) push({ from: 'agent', to: 'llm', traceparent: tp(), ...llmPlanHop(await llmCall(fetchImpl, lcfg, lcfg.key), lcfg) });
+    }
     const call = pre ? null : await gs.callTool(tool, args);
     if (call) { calls.push(call); seen.push({ title: `tools/call ${tool}`, call }); }
     const last = call ?? pre;

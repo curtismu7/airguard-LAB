@@ -11,7 +11,7 @@ export function a2aConfig(live = null) {
   return { ok: true, url, problem: null };
 }
 
-const isLocal = (u) => /(^|\.)local\.ping-devops\.com$/.test(u.hostname) || ['127.0.0.1', 'localhost', 'host.docker.internal'].includes(u.hostname);
+export const isLocal = (u) => /(^|\.)local\.ping-devops\.com$/.test(u.hostname) || ['127.0.0.1', 'localhost', 'host.docker.internal'].includes(u.hostname);
 
 export const a2aConfigured = (live = null) => a2aConfig(live).ok;
 
