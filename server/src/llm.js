@@ -7,6 +7,9 @@ import { isLocal } from './a2a.js';
 
 export const LLM_KEY_NAME = 'lab-meridian-llm-key';
 export const LLM_KEY_LIMITED_NAME = 'lab-meridian-llm-limited-key';
+// The one code that means "the Privilege gateway refused this key's limit" (the skill's refusal table: `429 tokens_rate_limit_exceeded` + retry-after). Any other 429 (the provider's rate_limit_error relayed through
+// the gateway, a proxy's HTML page, an empty body) is NOT the key's limit and is never recorded as a refusal. Confirm the exact code live at the first rehearsal.
+export const GATEWAY_LIMIT_CODE = 'tokens_rate_limit_exceeded';
 export const LOOP_MAX = 4;          // the loop is bounded: with an RPM of 2 the third call is the refusal; a key that never limits ends after this many
 const MAX_TOKENS = 32;
 const PROMPT = 'In one short sentence: which tool would you call to answer "what is the status of flight UA502"?';
@@ -15,9 +18,15 @@ export function llmConfig(live = null) {
   const s = live ?? liveSettingsFor();
   const url = String(s.MA_LLM_URL ?? '').trim().replace(/\/+$/, ''); const model = String(s.MA_LLM_MODEL ?? '').trim();
   const key = String(s.MA_LLM_KEY ?? '').trim(); const limitedKey = String(s.MA_LLM_KEY_LIMITED ?? '').trim();
-  if (!url || !model || !key) return { ok: false, limitedOk: false, problem: 'not configured (MA_LLM_URL, MA_LLM_MODEL and MA_LLM_KEY are needed)' };
-  try { const u = new URL(url); if (u.protocol !== 'https:' && !isLocal(u)) return { ok: false, limitedOk: false, problem: 'MA_LLM_URL must be https' }; } catch { return { ok: false, limitedOk: false, problem: 'MA_LLM_URL is not a URL' }; }
-  return { ok: true, limitedOk: Boolean(limitedKey) && limitedKey !== key, url, model, key, limitedKey, problem: null };
+  const off = (problem) => ({ ok: false, limitedOk: false, problem });
+  if (!url || !model || !key) return off('not configured (MA_LLM_URL, MA_LLM_MODEL and MA_LLM_KEY are needed)');
+  if (limitedKey && limitedKey === key) return off('MA_LLM_KEY and MA_LLM_KEY_LIMITED are the same value: they must be two different keys (neither is used, so the capped key\'s limit is not spent by MA2)');
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' && !isLocal(u)) return off('MA_LLM_URL must be https');
+    if (u.username || u.password || u.search || u.hash) return off('MA_LLM_URL must be the bare route (no credentials, query or fragment): the URL is shown in the hops');
+  } catch { return off('MA_LLM_URL is not a URL'); }
+  return { ok: true, limitedOk: Boolean(limitedKey), url, model, key, limitedKey, problem: null };
 }
 
 const codeOf = (text) => {   // the gateway's reason word, from a JSON body (error string, error.type, error.code, code, type) or a bare word; never longer than 60 safe characters
@@ -37,14 +46,14 @@ export async function llmCall(fetchImpl, cfg, key, { timeoutMs = 60_000 } = {}) 
       signal: AbortSignal.timeout(timeoutMs),
     });
     text = await res.text();
-  } catch (e) { return { kind: 'none', error: String(e.message).slice(0, 120) }; }
+  } catch (e) { return { kind: 'none', error: `${String(e?.name ?? 'Error').slice(0, 40)}${e?.cause?.code ? ` (${String(e.cause.code).slice(0, 40)})` : ''}` }; }   // never e.message: an invalid-header error echoes the Authorization value
   if (res.status === 200) {
     let j = null; try { j = JSON.parse(text); } catch { /* not JSON */ }
     const preview = Array.isArray(j?.content) ? j.content.filter((p) => p?.type === 'text' && typeof p.text === 'string').map((p) => p.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 120) : '';
     if (!preview) return { kind: 'other', status: 200, code: null, empty: true };   // a 200 with no model answer (a proxy page, an empty body) is not an answer
-    return { kind: 'answer', model: String(j.model ?? cfg.model).slice(0, 80), usage: j.usage && typeof j.usage === 'object' ? { input_tokens: j.usage.input_tokens ?? null, output_tokens: j.usage.output_tokens ?? null } : null, preview };
+    return { kind: 'answer', model: typeof j.model === 'string' ? j.model.slice(0, 80) : null, usage: j.usage && typeof j.usage === 'object' ? { input_tokens: j.usage.input_tokens ?? null, output_tokens: j.usage.output_tokens ?? null } : null, preview };
   }
-  if (res.status === 429) return { kind: 'limited', status: 429, code: codeOf(text), retryAfter: /^\d{1,6}$/.test(res.headers.get('retry-after') ?? '') ? Number(res.headers.get('retry-after')) : null };
+  if (res.status === 429 && codeOf(text) === GATEWAY_LIMIT_CODE) return { kind: 'limited', status: 429, code: GATEWAY_LIMIT_CODE, retryAfter: /^\d{1,6}$/.test(res.headers.get('retry-after') ?? '') ? Number(res.headers.get('retry-after')) : null };
   return { kind: 'other', status: res.status, code: codeOf(text) };
 }
 
@@ -71,7 +80,8 @@ export async function llmLoop(fetchImpl, cfg, { max = LOOP_MAX } = {}) {
       hops.push({ ...base, verdict: 'deny', decision_reason: reason, response: { status: 429, body: { error: reason } }, note: `the key's own limit, answered by the gateway${r.retryAfter ? `; retry after ${r.retryAfter} s` : ''}` });
       return hops;
     }
-    hops.push({ ...skip(label, r.kind === 'none' ? `the LLM call got no answer: ${r.error}` : `the LLM gateway answered HTTP ${r.status}${r.code ? ` (${r.code})` : ''}${r.empty ? ' with no model answer' : ''}, which is not a rate or budget refusal`), kind: 'llm-call', request: base.request });
+    const why = r.kind === 'none' ? `the LLM call got no answer: ${r.error}` : r.status === 429 ? `the LLM gateway answered HTTP 429${r.code ? ` (${r.code})` : ''}, which is not the gateway's own limit response (it lacks ${GATEWAY_LIMIT_CODE}), so it is not recorded as a refusal` : `the LLM gateway answered HTTP ${r.status}${r.code ? ` (${r.code})` : ''}${r.empty ? ' with no model answer' : ''}, which is not a rate or budget refusal`;
+    hops.push({ ...skip(label, why), kind: 'llm-call', request: base.request });
     return hops;
   }
   return hops;

@@ -13,12 +13,12 @@ Decision points in this lab: the Authorize decision and the gateway check (their
 DECISION_KINDS = ("authorize-decision", "gateway-check")
 HOLD_KINDS = ("ciba-authorize", "ciba-poll")
 
-CLAIMS = {"MA1": "permit", "MA2": "permit", "MA3": "refusal", "MA4": "permit_then_refusal", "MA5": "permit", "MA6": "hold", "MA7": "refusal", "MA8": "permit", "MA9": None, "MA10": "permit", "MA11": "permit"}
+CLAIMS = {"MA1": "permit", "MA2": "permit", "MA3": "llm_loop", "MA4": "permit_then_refusal", "MA5": "permit", "MA6": "hold", "MA7": "refusal", "MA8": "permit", "MA9": None, "MA10": "permit", "MA11": "permit"}
 # Hops a caption's claim RESTS ON, beyond a decision: the scene's own distinctive hop (from the Mock chain; the Real chain must have it too). MA2: the broker's LLM plan; MA10: the credential swap.
 REQUIRES = {"MA2": ("llm-plan",), "MA10": ("credential-swap",)}
 # Claims no hop of the run can show (redaction of a profile, an entry in the customer's SIEM): they are not checked, and the take lists them in result.json ("claims_unchecked") so a person decides.
 UNCHECKED = {"MA8": "the profile comes back redacted", "MA11": "the audit entry is in the customer's SIEM"}
-SAYS = {"permit": "an allowed call and no refusal", "refusal": "a refusal that names its reason", "permit_then_refusal": "an allowed call, then a refusal",
+SAYS = {"llm_loop": "calls answered on the capped key, then the gateway's own refusal with its reason (llm-call hops)", "permit": "an allowed call and no refusal", "refusal": "a refusal that names its reason", "permit_then_refusal": "an allowed call, then a refusal",
         "hold": "a hold for a human approval (a CIBA hop)", None: "nothing about a decision"}
 
 def _ran(h): return isinstance(h, dict) and h.get("source") != "not-run" and h.get("verdict") != "skip"
@@ -53,6 +53,18 @@ def _saw(o):
 
 def check(scene, hops):
     """(met, expected, saw). A scene with no claim is always met. A scene whose caption rests on a distinctive hop (REQUIRES) is met only if the run has that hop."""
+    if CLAIMS.get(str(scene).upper()) == "llm_loop":
+        # MA3 (2026-12-01): the caption is about a runaway loop on a capped key. Only the Real LLM loop backs it: at least one answered call, then a refused call that names its reason, from llm-call hops of a REAL run.
+        calls = [h for h in (hops or []) if _ran(h) and h.get("kind") == "llm-call" and h.get("source") == "real"]
+        ok = [h for h in calls if h.get("verdict") == "ok"]; deny = [h for h in calls if h.get("verdict") == "deny"]
+        reasoned = [h for h in deny if (h.get("decision_reason") or h.get("why") or h.get("error") or h.get("failed_check"))]
+        if not calls: saw = "no llm-call hop in the run (the capped key is not configured, or the loop did not run)"
+        elif not deny: saw = "calls answered, none refused"
+        elif not reasoned: saw = "a refusal with no reason on the record"
+        elif not ok or min(h.get("n") or 0 for h in ok) >= min(h.get("n") or 0 for h in reasoned): saw = "a refusal with no answered call before it"
+        else: saw = "answered calls, then a refusal with a reason"
+        met = saw == "answered calls, then a refusal with a reason"
+        return met, SAYS["llm_loop"], saw
     claim = CLAIMS.get(str(scene).upper())
     o = observed(hops); saw = _saw(o); expected = SAYS[claim]
     need = REQUIRES.get(str(scene).upper())

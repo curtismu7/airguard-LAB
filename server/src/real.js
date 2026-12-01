@@ -437,7 +437,7 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
       }
       // MA3's Real path (owner, 2026-12-01): "budgets and rate limits" is the Privilege LLM key's own limit. With the capped key configured (MA_LLM_KEY_LIMITED, a deliberately low RPM) the lab
       // sends a short bounded loop of real LLM calls through the Privilege AI gateway and records what the gateway answered; the refusal hop exists only when the gateway answered 429. Without
-      // the capped key this scene runs the generic MCP path as before (and its refusal claim stays unmet, so a Real take is refused).
+      // the capped key this scene runs the generic MCP path as before (and its LLM-loop claim, video/claims.py, stays unmet, so a Real take is refused: a generic gateway deny never meets it).
       if (uc.id === 'MA3') {
         const lcfg = llmConfig(liveSettingsFor());
         if (lcfg.ok && lcfg.limitedOk) {
@@ -447,7 +447,8 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           const stopped = loop.find((h) => h.verdict === 'skip');
           const text = refusedAt >= 0 ? `The gateway answered ${refusedAt} call${refusedAt === 1 ? '' : 's'} and refused call ${refusedAt + 1}: ${loop[refusedAt].decision_reason}.`
             : stopped ? `The LLM call did not complete: ${stopped.note}` : `The gateway answered all ${loop.length} calls; the capped key did not limit.`;
-          push({ kind: 'agent-reply', label: "Agent reply: what the gateway answered to the loop", from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(), response: { reply: text } });
+          // A failed Real hop leaves the agent-reply not-run (the lab's never-repeat note): the reply is a hop only when the loop ended in an answer or the gateway's refusal.
+          push(stopped ? { kind: 'agent-reply', label: 'Agent reply: not written, the loop did not complete', from: 'agent', to: 'page', verdict: 'skip', source: 'not-run', traceparent: tp(), note: text } : { kind: 'agent-reply', label: 'Agent reply: what the gateway answered to the loop', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(), response: { reply: text } });
           return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: refusedAt >= 0 ? 'REAL_DENY' : stopped ? 'REAL_TOOL_ERROR' : 'REAL_PERMIT', reply: { who: 'Agent', text }, gatewayTrace: [] });
         }
       }

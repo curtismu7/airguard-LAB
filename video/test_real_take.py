@@ -67,9 +67,12 @@ class SceneClaims(unittest.TestCase):
     def test_a_permit_scene_is_met_unless_something_was_refused(self):
         self.assertTrue(claims.check("MA1", self.PERMIT)[0]); self.assertFalse(claims.check("MA1", self.DENY)[0])
     def test_the_refusal_scene_needs_a_refusal_with_a_reason(self):
-        self.assertTrue(claims.check("MA3", self.DENY)[0])
-        met, expected, saw = claims.check("MA3", self.PERMIT)
+        self.assertTrue(claims.check("MA7", self.DENY)[0])   # MA7: a refusal that names its reason (the generic gateway or Authorize deny)
+        met, expected, saw = claims.check("MA7", self.PERMIT)
         self.assertFalse(met); self.assertIn("refusal", expected); self.assertIn("allowed", saw)
+        # MA3 (2026-12-01) is the LLM loop's own refusal: a generic gateway or Authorize deny, even with a reason, is not its claim
+        met, expected, saw = claims.check("MA3", self.DENY)
+        self.assertFalse(met); self.assertIn("llm-call", expected); self.assertIn("no llm-call hop", saw)
         self.assertFalse(claims.check("MA3", [hop(2, "gateway-check", verdict="deny")])[0])   # a refusal with no named reason is not the claim
     def test_the_approval_scene_needs_a_hold_hop(self):
         self.assertFalse(claims.check("MA6", self.PERMIT)[0])
@@ -123,6 +126,13 @@ class LlmClaims(unittest.TestCase):
         self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), dict(self.DENY, decision_reason=None)])[0])
         self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), dict(self.DENY, verdict="skip", source="not-run")])[0])
         self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), dict(self.DENY, source="mock")])[0])
+    def test_a_refusal_on_the_first_call_is_not_answered_then_refused(self):
+        met, _, saw = claims.check("MA3", [dict(self.DENY, n=1)])
+        self.assertFalse(met); self.assertIn("no answered call before it", saw)
+    def test_a_generic_deny_with_a_reason_does_not_meet_ma3_even_beside_answered_llm_calls_of_the_wrong_kind(self):
+        generic = [hop(2, "gateway-check", verdict="deny", decision_reason="rate_limited")]
+        self.assertFalse(claims.check("MA3", generic)[0])
+        self.assertFalse(claims.check("MA3", [hop(1, "llm-plan", source="real")] + generic)[0])
     def test_the_recorders_projection_keeps_the_reason(self):
         raw = {"n": 3, "kind": "llm-call", "verdict": "deny", "source": "real", "decision_reason": "x", "response": {"status": 429, "body": {"error": "the gateway refused it: HTTP 429, tokens_rate_limit_exceeded"}}}
         ok = {"n": 2, "kind": "llm-call", "verdict": "ok", "source": "real", "response": {"status": 200, "body": {"model": "m"}}}

@@ -12,6 +12,7 @@ import { post, run, withServer } from './helpers.js';
 import { DEMO_PASSWORD, SCOPE, AGENT_SCOPE, fullSettingsFor, startFakePingOne } from './fakePingone.js';
 import { startFakeGateway } from './fakeGateway.js';
 import { eventsOf } from '../src/runObs.js';
+import { llmConfig, llmCall, llmLoop } from '../src/llm.js';
 
 const KEY = 'test-normal-key-1111';
 const KEY_LIMITED = 'test-limited-key-2222';
@@ -34,10 +35,15 @@ async function startFakeLlm({ behaviour = 'limits', normal = 'ok' } = {}) {
         if (behaviour === 'down') { req.socket.destroy(); return; }
         if (behaviour === 'unauthorized') return json(401, { error: 'invalid virtual key' });
         if (behaviour === 'forbidden') return json(403, { error: `model "${body.model}" not allowed for this key` });
+        if (behaviour === 'provider-429') return json(429, { type: 'error', error: { type: 'rate_limit_error', message: 'upstream' } }, { 'retry-after': '5' });
+        if (behaviour === 'html-429') { res.writeHead(429, { 'content-type': 'text/html' }); res.end('<html>Too many requests</html>'); return; }
+        if (behaviour === 'empty-429') { res.writeHead(429); res.end(); return; }
+        if (behaviour === 'empty-200') return json(200, { id: 'm', content: [] });
+        if (behaviour === 'html-200') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html>login</html>'); return; }
         if (behaviour === 'limits' && limitedCalls > 2) return json(429, { error: 'tokens_rate_limit_exceeded', message: 'rate limit reached' }, { 'retry-after': '37' });
         return answer();
       }
-      if (key === KEY) { if (normal === 'unauthorized') return json(401, { error: 'invalid virtual key' }); return answer(); }
+      if (key === KEY) { if (normal === 'limited') return json(429, { error: 'tokens_rate_limit_exceeded' }, { 'retry-after': '9' }); if (normal === 'unauthorized') return json(401, { error: 'invalid virtual key' }); return answer(); }
       return json(401, { error: 'invalid virtual key' });
     });
   });
@@ -153,4 +159,56 @@ test('the Real run receipt has rows for the LLM hops: an allowed answer, a refus
   assert.equal(llmRows.length, 3, JSON.stringify(ev.map((e) => e.message)));
   assert.deepEqual(llmRows.map((e) => e.outcome), ['allowed', 'allowed', 'refused']); assert.ok(llmRows.every((e) => !/mock/i.test(e.product)));
   assert.match(llmRows[2].message, /HTTP 429/);
+});
+
+// ---- the review of 2026-12-01: only the gateway's own 429 is a refusal ----
+for (const [behaviour, why] of [['provider-429', "the upstream provider's rate_limit_error relayed through the gateway"], ['html-429', 'a proxy or ingress 429 with an HTML body'], ['empty-429', 'a bare 429 with no body']]) {
+  test(`MA3 Real: ${why} is not the gateway refusing the key's limit: skipped with the reason, never a deny`, async () => {
+    await withLlm(async (url) => {
+      const calls = (await go(url, 'MA3')).hops.filter((h) => h.kind === 'llm-call');
+      assert.equal(calls.length, 1); assert.equal(calls[0].verdict, 'skip', JSON.stringify(calls[0])); assert.equal(calls[0].source, 'not-run');
+      assert.match(calls[0].note, /HTTP 429.*not the gateway's own limit/); assert.equal(calls[0].decision_reason, undefined);
+    }, { behaviour });
+  });
+}
+for (const [behaviour, why] of [['empty-200', 'a 200 with no model answer'], ['html-200', 'a 200 HTML page']]) {
+  test(`MA3 Real: ${why} is not an answered call`, async () => {
+    await withLlm(async (url) => {
+      const calls = (await go(url, 'MA3')).hops.filter((h) => h.kind === 'llm-call');
+      assert.equal(calls.length, 1); assert.equal(calls[0].verdict, 'skip'); assert.match(calls[0].note, /not a rate or budget refusal|no model answer/);
+    }, { behaviour });
+  });
+}
+test('MA2 Real: a 429 on the normal key is a skipped llm-plan hop, never an allowed one', async () => {
+  await withLlm(async (url) => {
+    const plan = (await go(url, 'MA2')).hops.find((h) => h.kind === 'llm-plan');
+    assert.equal(plan.verdict, 'skip'); assert.match(plan.note, /HTTP 429/);
+  }, { normal: 'limited' });
+});
+test('MA3 Real: when the loop did not complete, the agent-reply hop is not-run (a failed Real hop never reads as a reply)', async () => {
+  await withLlm(async (url) => {
+    const r = await go(url, 'MA3');
+    const reply = r.hops.find((h) => h.kind === 'agent-reply');
+    assert.equal(reply.verdict, 'skip'); assert.equal(reply.source, 'not-run');
+  }, { behaviour: 'forbidden' });
+});
+
+test('llmCall: a fetch error that echoes the key never puts the key in the result', async () => {
+  const cfg = llmConfig({ MA_LLM_URL: 'https://gw.example/llm/anthropic', MA_LLM_MODEL: MODEL, MA_LLM_KEY: KEY, MA_LLM_KEY_LIMITED: KEY_LIMITED });
+  const leaky = async () => { throw Object.assign(new TypeError(`Headers.append: "Bearer ${KEY_LIMITED}" is an invalid header value`), { cause: { code: 'ERR_INVALID_CHAR' } }); };
+  const r = await llmCall(leaky, cfg, KEY_LIMITED);
+  assert.equal(r.kind, 'none'); assert.doesNotMatch(JSON.stringify(r), new RegExp(KEY_LIMITED)); assert.match(r.error, /TypeError|ERR_INVALID_CHAR/);
+  const hops = await llmLoop(leaky, cfg); assert.doesNotMatch(JSON.stringify(hops), new RegExp(`${KEY}|${KEY_LIMITED}`));
+});
+test('llmConfig: the two keys must differ (neither is used if they are the same), and the URL carries no credentials, query or fragment', () => {
+  const base = { MA_LLM_URL: 'https://gw.example/llm/anthropic', MA_LLM_MODEL: MODEL, MA_LLM_KEY: KEY, MA_LLM_KEY_LIMITED: KEY_LIMITED };
+  assert.equal(llmConfig(base).ok, true); assert.equal(llmConfig(base).limitedOk, true);
+  const same = llmConfig({ ...base, MA_LLM_KEY_LIMITED: KEY }); assert.equal(same.ok, false); assert.equal(same.limitedOk, false); assert.match(same.problem, /same value/);
+  for (const bad of ['https://user:pw@gw.example/llm/anthropic', 'https://gw.example/llm/anthropic?token=1', 'https://gw.example/llm/anthropic#x', 'http://gw.example/llm/anthropic']) assert.equal(llmConfig({ ...base, MA_LLM_URL: bad }).ok, false, bad);
+  assert.equal(llmConfig({ ...base, MA_LLM_KEY: '' }).ok, false);
+});
+test('llmCall: the model shown is the one the gateway named, never the configured one', async () => {
+  const cfg = llmConfig({ MA_LLM_URL: 'https://gw.example/llm/anthropic', MA_LLM_MODEL: MODEL, MA_LLM_KEY: KEY });
+  const noModel = async () => new Response(JSON.stringify({ content: [{ type: 'text', text: 'hi' }], usage: {} }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const r = await llmCall(noModel, cfg, KEY); assert.equal(r.kind, 'answer'); assert.equal(r.model, null);
 });
