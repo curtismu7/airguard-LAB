@@ -37,17 +37,19 @@ export const wordsPerMinute = (wordCount, secs) => (secs > 0 ? (wordCount * 60) 
 // `doc` is the parsed captions ({ opening, closing, slides: {key: slide}, steps: {key: {text, lines?, fixedSecs?}} }). A step with fixed seconds (a prompt step) is skipped.
 export function unreadable(doc) {
   const out = [];
-  const slides = { ...(doc?.slides || {}) };
-  if (doc?.opening) slides.opening = doc.opening;
-  if (doc?.closing) slides.closing = doc.closing;
-  for (const [key, s] of Object.entries(slides)) {
+  // A list, not one object: a named slide keyed 'opening' or 'closing' must not be overwritten by the Opening or Closing slide. `where` tells them apart.
+  const slides = [];
+  if (doc?.opening) slides.push(['opening', doc.opening, 'opening']);
+  if (doc?.closing) slides.push(['closing', doc.closing, 'closing']);
+  for (const [key, s] of Object.entries(doc?.slides || {})) slides.push([key, s, 'slides']);
+  for (const [key, s, where] of slides) {
     const n = slideWords(s); const secs = slideHold(s);
-    if (readFloorSecs(n) > secs + 1e-9) out.push({ key, kind: 'slide', words: n, secs, wpm: Math.round(wordsPerMinute(n, secs)) });
+    if (readFloorSecs(n) > secs + 1e-9) out.push({ key, kind: 'slide', where, words: n, secs, wpm: Math.round(wordsPerMinute(n, secs)) });
   }
   for (const [key, s] of Object.entries(doc?.steps || {})) {
     if (s.fixedSecs !== null && s.fixedSecs !== undefined) continue;
     const n = bubbleWords(s.text, s.lines); const secs = bubbleHold(s.text, s.lines);
-    if (readFloorSecs(n) > secs + 1e-9) out.push({ key, kind: 'step', words: n, secs, wpm: Math.round(wordsPerMinute(n, secs)) });
+    if (readFloorSecs(n) > secs + 1e-9) out.push({ key, kind: 'step', where: 'steps', words: n, secs, wpm: Math.round(wordsPerMinute(n, secs)) });
   }
   return out;
 }
