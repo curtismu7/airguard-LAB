@@ -12,6 +12,7 @@ import { post, run, withServer } from './helpers.js';
 import { DEMO_PASSWORD, SCOPE, AGENT_SCOPE, fullSettingsFor, startFakePingOne } from './fakePingone.js';
 import { startFakeGateway } from './fakeGateway.js';
 import { eventsOf } from '../src/runObs.js';
+import { sseBlocks } from '../src/a2a.js';
 
 const sse = (res, event, obj) => res.write(`event: ${event}\ndata: ${JSON.stringify(obj)}\n\n`);
 
@@ -29,7 +30,10 @@ async function startFakeA2a({ behaviour = 'refuses' } = {}) {
       const refusing = body.refusal === true;
       if (refusing && behaviour === 'down') { req.socket.destroy(); return; }
       if (refusing && behaviour === 'non200') { res.writeHead(502, { 'content-type': 'text/html' }); res.end('<h1>Lab not running</h1>'); return; }
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      if (!(!refusing && behaviour === 'html')) res.writeHead(200, { 'content-type': 'text/event-stream' });
+      if (!refusing && behaviour === 'truncated') { sse2('trace', { kind: 'delegate', text: 'main → aws-agent through Privilege' }); res.end(); return; }   // a clean 200 that ends before any answer
+      if (!refusing && behaviour === 'permit-simulated') { sse2('trace', { kind: 'reply', text: 'Rebooked.', toLabel: 'AWS agent (simulated stand-in)' }); sse2('token', { text: 'Rebooked.' }); sse2('done', {}); res.end(); return; }
+      if (!refusing && behaviour === 'html') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html><h1>Welcome to the proxy</h1></html>'); return; }
       if (!refusing && behaviour === 'permit-fails') {   // the A2A lab answers 200 and then streams the failure
         sse2('trace', { kind: 'error', text: 'The AWS agent call did not complete', detail: 'HTTP 502', wire: { status: 502 } }); sse2('error', { error: 'The AWS agent call did not complete: HTTP 502' });
       } else if (refusing && behaviour === 'refuses') { sse2('trace', { kind: 'delegate', text: 'main → aws-agent through Privilege (deliberately invalid credential)' }); refusalTrace(401); sse2('error', { error: 'The AWS agent call did not complete: HTTP 401' }); }
@@ -121,14 +125,30 @@ test('MA4 Real: a 403 is a refused credential too', async () => {
   }, { behaviour: 'forbidden' });
 });
 
-test('MA4 Real: a partner call that fails (HTTP 200, then an error in the stream) is a failed call, never an allowed one, and the refused call is not made', async () => {
-  await withA2a(async (url, { a2a }) => {
-    const r = await ma4(url);
-    assert.equal(a2a.seen.length, 1, 'no refused call after a failed permitted call');
-    assert.ok(!r.hops.some((h) => h.kind === 'a2a-protocol-message' && h.verdict === 'ok'), 'no allowed decision from a failed call');
-    assert.ok(!r.hops.some((h) => h.kind === 'a2a-mismatch-probe' && h.verdict === 'deny'));
-    assert.equal(r.outcome ?? r.hops.at(-1)?.verdict, r.outcome ?? 'skip');
-  }, { behaviour: 'permit-fails' });
+// Each of these must be a FAILED permitted call: no allowed hop, no refused call, a deny hop with the reason, and the run says so.
+for (const [behaviour, why, note] of [
+  ['permit-fails', 'HTTP 200 and then an error in the stream', /failed after HTTP 200/],
+  ['truncated', 'a stream that ends before any answer', /no answer/],
+  ['html', 'a 200 page that is not an answer (a proxy or login page)', /not an answer/],
+  ['permit-simulated', "the A2A lab's simulated stand-in answering", /simulated stand-in/],
+]) {
+  test(`MA4 Real: a failed partner call is never the allowed half: ${why}`, async () => {
+    await withA2a(async (url, { a2a }) => {
+      const r = await ma4(url);
+      assert.equal(a2a.seen.length, 1, 'no refused call after a failed permitted call');
+      assert.ok(!r.hops.some((h) => h.kind === 'a2a-protocol-message' && h.verdict === 'ok'), 'no allowed decision from a failed call');
+      assert.ok(!r.hops.some((h) => h.kind === 'a2a-mismatch-probe' && h.verdict === 'deny'));
+      const failed = r.hops.find((h) => h.kind === 'a2a-protocol-message' && h.verdict === 'deny');
+      assert.ok(failed, JSON.stringify(r.hops.map((h) => `${h.kind}:${h.verdict}`))); assert.match(failed.note, note);
+      assert.equal(r.outcome, 'REAL_A2A_FAILED');
+    }, { behaviour });
+  });
+}
+
+test('sseBlocks: CRLF streams read the same, and a token or done block with unreadable data is not an answer', () => {
+  const crlf = sseBlocks('event: trace\r\ndata: {"kind":"reply"}\r\n\r\nevent: token\r\ndata: {"text":"hi"}\r\n\r\nevent: done\r\ndata: {}\r\n\r\n');
+  assert.deepEqual(crlf.map((b) => b.event), ['trace', 'token', 'done']);
+  assert.equal(sseBlocks('event: token\ndata: {oops\n\n').find((b) => b.event === 'token').data, null);
 });
 
 test('MA4 Real: the run receipt has a refused row for the refused call (what the gateway answered), and none for a skipped one', () => {

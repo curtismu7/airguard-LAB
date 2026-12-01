@@ -28,7 +28,7 @@ const skip = (note) => ({ label: LABEL, verdict: 'skip', source: 'not-run', note
 
 // The SSE stream as [{ event, data }]; a block with unreadable data keeps its event name and has data null.
 export function sseBlocks(text) {
-  return String(text ?? '').split(/\n\n+/).map((block) => {
+  return String(text ?? '').replace(/\r\n?/g, '\n').split(/\n\n+/).map((block) => {
     const event = /^event: (.+)$/m.exec(block)?.[1] ?? 'message'; const line = /^data: (.*)$/m.exec(block)?.[1];
     let data = null; try { data = line === undefined ? null : JSON.parse(line); } catch { data = null; }
     return { event, data };
@@ -64,6 +64,6 @@ export async function refusedCall(fetchImpl, url, { timeoutMs = 75_000 } = {}) {
     };
   }
   if (err || blocks.some((b) => b.event === 'error')) return skip('the refused call ended in an error with no HTTP status: no refusal on the record');
-  if (blocks.some((b) => b.event === 'token' || b.event === 'done')) return { label: LABEL, verdict: 'ok', note: 'the gateway accepted the invalid credential and the agent answered' };
+  if (blocks.some((b) => (b.event === 'token' || b.event === 'done') && b.data !== null)) return { label: LABEL, verdict: 'ok', note: 'the gateway accepted the invalid credential and the agent answered' };
   return skip('the refused call ended with no answer and no refusal in the stream');
 }
