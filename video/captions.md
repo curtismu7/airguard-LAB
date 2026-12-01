@@ -136,7 +136,7 @@ A partner's agent from Amazon Bedrock AgentCore, outside the network, still need
 ## Column B: The value
 - Delegated access, never copied credentials
 - Who acts, and for whom, is checked every hop
-- An uncredentialed hop is refused
+- A hop without a valid credential is refused
 
 ## Verdict
 Trust crosses the boundary as identity, not a shared secret.
