@@ -36,7 +36,7 @@ class Duration(unittest.TestCase):
     def test_within_ten_percent_passes_and_just_outside_fails(self):
         self.assertTrue(check_duration("short", 155, 0, False)[0]); self.assertTrue(check_duration("short", 170, 0, False)[0]); self.assertTrue(check_duration("short", 140, 0, False)[0])
         self.assertFalse(check_duration("short", 171, 0, False)[0]); self.assertFalse(check_duration("short", 139, 0, False)[0])
-        self.assertFalse(check_duration("medium", 200, 0, False)[0]); self.assertTrue(check_duration("medium", 300, 0, False)[0])
+        self.assertFalse(check_duration("medium", 300, 0, False)[0]); self.assertTrue(check_duration("medium", 365, 0, False)[0])   # readable holds: the Mock rehearsal predicts 364.2 s
     def test_waiting_for_the_lab_is_not_counted_against_the_target(self):
         self.assertFalse(check_duration("short", 150, 0, True)[0]); self.assertTrue(check_duration("short", 150, 30, True)[0])   # the Real short target is 125 s (two scenes, readable holds)
         self.assertEqual(net_seconds(100, 130), 0.0)   # never negative
@@ -45,7 +45,7 @@ class Duration(unittest.TestCase):
         self.assertTrue(check_duration("full", 508, 0, False)[0]); self.assertFalse(check_duration("full", 508, 0, True)[0]); self.assertTrue(check_duration("full", 692, 0, True)[0])
     def test_the_message_names_the_length_and_the_window(self):
         ok, msg, tgt = check_duration("medium", 200, 0, False)
-        self.assertEqual(tgt, 300); self.assertIn("270-330", msg); self.assertEqual(TOLERANCE, 0.10)
+        self.assertEqual(tgt, 365); self.assertIn("328-402", msg); self.assertEqual(TOLERANCE, 0.10)
     def test_predict_is_holds_plus_the_per_scene_overhead_plus_the_tail(self):
         self.assertAlmostEqual(predict_seconds(100, 3), 100 + 3 * lengths.SCENE_OVERHEAD_S + lengths.CLIP_TAIL_S)
         self.assertLess(predict_seconds(100, 3, reel=False), predict_seconds(100, 3))   # skipping the reel saves its time
