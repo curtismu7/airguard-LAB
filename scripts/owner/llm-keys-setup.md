@@ -6,6 +6,15 @@ an `llm-plan` hop. MA3 uses a second key whose limit is deliberately low, sends 
 
 **Nothing here touches a shared policy or another lab's key.** Do not raise or exhaust the limits on the A2A lab's keys; the MA3 limit lives on its own key.
 
+## The quick way: one script (it uses the console API, not the wizard)
+`scripts/owner/create-llm-keys.mjs` creates both keys through the local console API and writes the four `.env` lines. It reads your Anthropic key from `~/.config/demo-kit/anthropic-real-key.env` at run time (it finds the one variable that starts with `sk-ant-`; `--key-var NAME` picks one if there are several), sends it to the console in the create body only, and never prints it. The two virtual keys it gets back go straight into the lab `.env` (mode 600; the old file is saved first) and are never printed. It never overwrites or deletes: a key that already exists with the same settings is reused, one that differs stops the run.
+
+```
+node scripts/owner/create-llm-keys.mjs --env-file <path to the lab's .env>            # DRY RUN: prints the plan, creates nothing
+node scripts/owner/create-llm-keys.mjs --env-file <path to the lab's .env> --apply    # creates the keys and writes the .env
+```
+The PingOne Privilege app must be open and its console answering (port 8643). The steps below are what the script does, kept for doing it by hand in the console.
+
 ## Before you start
 - The PingOne Privilege desktop app is open, signed in (PingID tap done), and `AgentState` reads `connected`. MFA stays on.
 - You have the **real Anthropic API key** at hand (the console requires it to create an `llm` key; Privilege injects it server-side, the agent never sees it). Type it into the

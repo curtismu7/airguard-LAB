@@ -1,0 +1,146 @@
+// scripts/owner/create-llm-keys.mjs: the owner-run script that adds the two Privilege LLM keys (lab-meridian-llm-key, lab-meridian-llm-limited-key) through the console API,
+// reads the provider key from a file at run time, and writes the two virtual keys into the lab's .env. Against an in-process FAKE console only: nothing here reaches a tenant.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const script = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'owner/create-llm-keys.mjs');
+const TENANT = '5bfb4e12-test-tenant';
+const REAL = 'sk-ant-api03-REALKEYVALUE-ZZZ';
+const VIRT = (name) => `sk-orion-virtual-${name}-VV`;
+const CUSTODIAN = { RefKind: 'User', RefID: 'Q1VTVE9ESUFO' };
+
+async function fakeConsole({ existing = [], failSecond = false, noVirtualInPost = false } = {}) {
+  const keys = new Map(existing.map((k) => [k.ObjectMeta.Name, k]));
+  const log = [];
+  const server = http.createServer((req, res) => {
+    let raw = ''; req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const body = raw ? JSON.parse(raw) : null; log.push({ method: req.method, url: req.url, body });
+      const json = (s, o) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+      const base = `/api/${TENANT}/v1/agentaccesskeys`;
+      if (req.method === 'GET' && req.url.startsWith(`${base}?`)) return json(200, { AgentAccessKeys: [...keys.values()] });
+      if (req.method === 'GET' && req.url.startsWith(`${base}/default/`)) { const k = keys.get(decodeURIComponent(req.url.split('/').pop())); return k ? json(200, k) : json(404, {}); }
+      if (req.method === 'POST' && req.url === base) {
+        if (failSecond && keys.size > existing.length) return json(500, { error: 'boom' });
+        const name = body.ObjectMeta.Name; const saved = { ...body, Spec: { ...body.Spec, RealKey: '', VirtualKey: VIRT(name) } }; keys.set(name, saved);
+        return json(200, noVirtualInPost ? { ObjectMeta: body.ObjectMeta } : saved);
+      }
+      return json(404, {});
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { base: `http://127.0.0.1:${server.address().port}`, keys, log, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) };
+}
+
+function setup({ keyFile = `ANTHROPIC_API_KEY=${REAL}\n`, envFile = null } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-keys-test-'));
+  const env = path.join(dir, 'lab.env'); const kf = path.join(dir, 'anthropic.env'); const a2a = path.join(dir, 'a2a.env');
+  fs.writeFileSync(env, envFile ?? `MA_REGISTRY_TENANT=${TENANT}\nMA_DEMO_USERNAME=demouser\nOTHER=keep-me\n`, { mode: 0o600 });
+  fs.writeFileSync(kf, keyFile, { mode: 0o600 });
+  fs.writeFileSync(a2a, 'ANTHROPIC_BASE_URL=https://gw.example/llm/anthropic\n', { mode: 0o600 });
+  return { dir, env, kf, a2a, backups: path.join(dir, 'backups') };
+}
+const run = (args, extraEnv = {}) => new Promise((resolve) => {
+  const p = spawn(process.execPath, [script, ...args], { env: { ...process.env, ...extraEnv } }); let out = ''; let err = '';
+  p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; }); p.on('close', (code) => resolve({ code, out, err, all: out + err }));
+});
+const common = (c, s, extra = []) => ['--console-base', c.base, '--env-file', s.env, '--key-file', s.kf, '--a2a-env', s.a2a, '--backup-dir', s.backups, ...extra];
+const lab = { ObjectMeta: { Name: 'lab-agent', Namespace: 'default' }, Spec: { Provider: 'anthropic', Scopes: { Elems: ['llm'] }, UserRef: CUSTODIAN, VirtualKey: 'sk-orion-other' } };
+const noSecrets = (text) => { assert.ok(!text.includes(REAL), 'the provider key is never printed'); assert.ok(!/sk-orion-virtual/.test(text), 'a virtual key is never printed'); };
+
+test('dry run (the default): reads, prints the plan with names and lengths only, and creates nothing', async () => {
+  const c = await fakeConsole({ existing: [lab] }); const s = setup();
+  try {
+    const r = await run(common(c, s));
+    assert.equal(r.code, 0, r.all); noSecrets(r.all);
+    assert.ok(!c.log.some((e) => e.method === 'POST'), 'no create in a dry run');
+    assert.match(r.out, /lab-meridian-llm-key/); assert.match(r.out, /lab-meridian-llm-limited-key/); assert.match(r.out, /RPM 30/); assert.match(r.out, /RPM 2/); assert.match(r.out, /dry run/i);
+    assert.match(r.out, /ANTHROPIC_API_KEY/); assert.match(r.out, /\d+ chars/);
+    assert.equal(fs.readFileSync(s.env, 'utf8'), `MA_REGISTRY_TENANT=${TENANT}\nMA_DEMO_USERNAME=demouser\nOTHER=keep-me\n`, 'the .env is untouched');
+  } finally { await c.close(); }
+});
+
+test('--apply creates both keys with the right Spec, writes four .env lines (mode 600, backup made), and never prints a secret', async () => {
+  const c = await fakeConsole({ existing: [lab] }); const s = setup();
+  try {
+    const r = await run(common(c, s, ['--apply']));
+    assert.equal(r.code, 0, r.all); noSecrets(r.all);
+    const posts = c.log.filter((e) => e.method === 'POST'); assert.equal(posts.length, 2);
+    const [a, b] = posts.map((p) => p.body);
+    assert.equal(a.ObjectMeta.Name, 'lab-meridian-llm-key'); assert.equal(b.ObjectMeta.Name, 'lab-meridian-llm-limited-key'); assert.equal(a.ObjectMeta.Namespace, 'default');
+    for (const k of [a, b]) {
+      assert.equal(k.Spec.Provider, 'anthropic'); assert.deepEqual(k.Spec.Scopes.Elems, ['llm']); assert.deepEqual(k.Spec.AllowedModels.Elems, ['claude-haiku-4-5']);
+      assert.equal(k.Spec.RealKey, REAL, 'the provider key goes to the console, in the create body only'); assert.deepEqual(k.Spec.UserRef, CUSTODIAN, 'custodian copied from lab-agent');
+      assert.ok(k.Spec.BudgetUSD > 0 && k.Spec.BudgetDuration === 'monthly'); assert.match(k.Spec.NotAfter, /^20\d\d-\d\d-\d\dT/); assert.equal(k.Spec.VirtualKey, undefined);
+    }
+    assert.equal(a.Spec.RPMLimit, 30); assert.equal(b.Spec.RPMLimit, 2); assert.ok(b.Spec.BudgetUSD <= a.Spec.BudgetUSD);
+    const env = fs.readFileSync(s.env, 'utf8');
+    assert.match(env, /^MA_LLM_URL=https:\/\/gw\.example\/llm\/anthropic$/m); assert.match(env, /^MA_LLM_MODEL=claude-haiku-4-5$/m);
+    assert.match(env, new RegExp(`^MA_LLM_KEY=${VIRT('lab-meridian-llm-key')}$`, 'm')); assert.match(env, new RegExp(`^MA_LLM_KEY_LIMITED=${VIRT('lab-meridian-llm-limited-key')}$`, 'm'));
+    assert.match(env, /^OTHER=keep-me$/m); assert.ok(!env.includes(REAL), 'the provider key is never written to the lab .env');
+    assert.equal((fs.statSync(s.env).mode & 0o777), 0o600);
+    const backups = fs.readdirSync(s.backups); assert.equal(backups.length, 1); assert.equal((fs.statSync(path.join(s.backups, backups[0])).mode & 0o777), 0o600);
+    assert.ok(!fs.readFileSync(path.join(s.backups, backups[0]), 'utf8').includes('MA_LLM_KEY='), 'the backup is the .env as it was');
+  } finally { await c.close(); }
+});
+
+test('--apply reads the virtual key back by name when the create response does not carry it', async () => {
+  const c = await fakeConsole({ existing: [lab], noVirtualInPost: true }); const s = setup();
+  try {
+    const r = await run(common(c, s, ['--apply'])); assert.equal(r.code, 0, r.all);
+    assert.match(fs.readFileSync(s.env, 'utf8'), new RegExp(`^MA_LLM_KEY=${VIRT('lab-meridian-llm-key')}$`, 'm'));
+  } finally { await c.close(); }
+});
+
+test('a key that already exists with the same Spec is reused, never overwritten; one with a different Spec is refused', async () => {
+  const same = (name, rpm) => ({ ObjectMeta: { Name: name, Namespace: 'default' }, Spec: { Provider: 'anthropic', Scopes: { Elems: ['llm'] }, RPMLimit: rpm, UserRef: CUSTODIAN, VirtualKey: VIRT(name) } });
+  let c = await fakeConsole({ existing: [lab, same('lab-meridian-llm-key', 30)] }); let s = setup();
+  try {
+    const r = await run(common(c, s, ['--apply'])); assert.equal(r.code, 0, r.all);
+    assert.deepEqual(c.log.filter((e) => e.method === 'POST').map((p) => p.body.ObjectMeta.Name), ['lab-meridian-llm-limited-key'], 'only the missing key is created');
+    assert.ok(!c.log.some((e) => e.method === 'PUT' || e.method === 'DELETE'), 'nothing is overwritten or deleted');
+    assert.match(r.out, /already exists/i);
+  } finally { await c.close(); }
+  c = await fakeConsole({ existing: [lab, same('lab-meridian-llm-limited-key', 500)] }); s = setup();
+  try {
+    const r = await run(common(c, s, ['--apply'])); assert.notEqual(r.code, 0); assert.match(r.all, /differs|different/i); assert.ok(!c.log.some((e) => e.method === 'POST'), 'nothing is created when an existing key differs');
+  } finally { await c.close(); }
+});
+
+test('a failure creating the second key keeps the first and says so; the .env is left unchanged', async () => {
+  const c = await fakeConsole({ existing: [lab], failSecond: true }); const s = setup();
+  try {
+    const r = await run(common(c, s, ['--apply'])); assert.notEqual(r.code, 0); noSecrets(r.all);
+    assert.match(r.all, /lab-meridian-llm-key.*created/is); assert.match(r.all, /lab-meridian-llm-limited-key.*(failed|not created)/is); assert.match(r.all, /re-run/i);
+    assert.equal(fs.readFileSync(s.env, 'utf8'), `MA_REGISTRY_TENANT=${TENANT}\nMA_DEMO_USERNAME=demouser\nOTHER=keep-me\n`);
+  } finally { await c.close(); }
+});
+
+test('refusals before any call: no provider key in the file, two candidate keys, a key without the sk-ant- shape, no custodian key, a missing tenant', async () => {
+  const c = await fakeConsole({ existing: [lab] });
+  try {
+    for (const [keyFile, re] of [['NOTHING=1\n', /no .*sk-ant/i], [`A=${REAL}\nB=${REAL}2\n`, /more than one/i], ['A=not-an-anthropic-key\n', /no .*sk-ant/i]]) {
+      const s = setup({ keyFile }); const r = await run(common(c, s, ['--apply'])); assert.notEqual(r.code, 0); assert.match(r.all, re); noSecrets(r.all);
+    }
+    assert.ok(!c.log.some((e) => e.method === 'POST'));
+  } finally { await c.close(); }
+  const c2 = await fakeConsole({ existing: [] }); const s2 = setup();
+  try { const r = await run(common(c2, s2, ['--apply'])); assert.notEqual(r.code, 0); assert.match(r.all, /lab-agent|custodian/i); assert.ok(!c2.log.some((e) => e.method === 'POST')); } finally { await c2.close(); }
+  const c3 = await fakeConsole({ existing: [lab] }); const s3 = setup({ envFile: 'OTHER=1\n' });
+  try { const r = await run(common(c3, s3, ['--apply'])); assert.notEqual(r.code, 0); assert.match(r.all, /MA_REGISTRY_TENANT/); } finally { await c3.close(); }
+});
+
+test('--key-var picks a named variable, and an existing .env line is replaced in place (not duplicated)', async () => {
+  const c = await fakeConsole({ existing: [lab] }); const s = setup({ keyFile: `FIRST=${REAL}\nSECOND=${REAL}2\n`, envFile: `MA_REGISTRY_TENANT=${TENANT}\nMA_LLM_KEY=old-value\nOTHER=keep-me\n` });
+  try {
+    const r = await run(common(c, s, ['--apply', '--key-var', 'FIRST'])); assert.equal(r.code, 0, r.all);
+    const env = fs.readFileSync(s.env, 'utf8'); assert.equal((env.match(/^MA_LLM_KEY=/gm) || []).length, 1); assert.ok(!env.includes('old-value'));
+    assert.equal(c.log.filter((e) => e.method === 'POST')[0].body.Spec.RealKey, REAL);
+  } finally { await c.close(); }
+});
