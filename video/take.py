@@ -294,7 +294,8 @@ def main():
             page.evaluate("o => window.__cm.cap(o)", dict(n=n if n is not None else count["n"], total=total if total is not None else TOTAL, title=title, text=text, target=target, lines=lines, prefer=prefer, spot=bool(SPOTLIGHT and target), basis=basis))
             snap(f"step-{count['n']:02d}")
             base_s = secs if secs is not None else hold_bubble(page, text, lines)
-            hold_s = max(base_s * HOLD, min(read_floor_bubble(page, text, lines), base_s))   # Faster shortens the padding, never the reading time; the floor never lengthens past the Normal hold (hold.js holdMs)
+            floor_s = 0.0 if secs is not None else read_floor_bubble(page, text, lines)   # a step with its own fixed seconds (a prompt step) has no floor, as in the live engine
+            hold_s = max(base_s * HOLD, min(floor_s, base_s))   # Faster shortens the padding, never the reading time; the floor never lengthens past the Normal hold (hold.js holdMs)
             acct["hold"] += hold_s
             if STILLS and not live["on"]: still(hold_s)   # captured, not waited out
             else: page.wait_for_timeout(int(hold_s * 1000 * (0.04 if REHEARSE else 1)))
@@ -307,7 +308,7 @@ def main():
             if page.evaluate("() => window.__fixSlideContrast()"): log(f"{name}: an unreadable title or verdict was given the page's text colour (shared overlay bug, see take.py)")
             snap(name)
             slide_s = _hold_slide(page, payload)   # the shared formula (ceiling 15 s at Normal)
-            if payload.get("style") == "compare": slide_s = max(slide_s, 8.0)   # the shared formula counts only the lead and verdict; the two sides need reading time too (still under the 15 s cap)
+            if payload.get("style") == "compare": slide_s = max(slide_s, 8.0)   # the shared formula counts only the lead and verdict; the two sides need reading time too (still under the 15 s cap). The reading floor below also counts only the lead and verdict, so a compare slide is exempt from it: its 8 s minimum is the video's own (the live Story has no compare slide yet)
             slide_s = max(slide_s * HOLD, min(read_floor_slide(page, payload), slide_s))   # at this length's speed, but Faster never goes below the reading time (capped at the Normal hold, as hold.js holdMs)
             acct["hold"] += slide_s
             if STILLS and not live["on"]:
