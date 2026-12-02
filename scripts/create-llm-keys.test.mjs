@@ -15,7 +15,7 @@ const REAL = 'sk-ant-api03-REALKEYVALUE-ZZZ';
 const VIRT = (name) => `sk-orion-virtual-${name}-VV`;
 const CUSTODIAN = { RefKind: 'User', RefID: 'Q1VTVE9ESUFO' };
 
-async function fakeConsole({ existing = [], failSecond = false, resetSecond = false, noVirtualInPost = false, failFirst = null, deadProviderKey = false } = {}) {
+async function fakeConsole({ existing = [], failSecond = false, resetSecond = false, noVirtualInPost = false, failFirst = null, deadProviderKey = false, providerStatus = null, putDrops = false, resetSecondPut = false } = {}) {
   const keys = new Map(existing.map((k) => [k.ObjectMeta.Name, k]));
   const log = [];
   const server = http.createServer((req, res) => {
@@ -26,8 +26,9 @@ async function fakeConsole({ existing = [], failSecond = false, resetSecond = fa
       const base = `/api/${TENANT}/v1/agentaccesskeys`;
       if (req.method === 'GET' && req.url.startsWith(`${base}?`)) return json(200, { AgentAccessKeys: [...keys.values()] });
       if (req.method === 'GET' && req.url.startsWith(`${base}/default/`)) { const k = keys.get(decodeURIComponent(req.url.split('/').pop())); return k ? json(200, k) : json(404, {}); }
+      if (req.method === 'GET' && req.url === '/v1/models' && providerStatus) return json(providerStatus, {});
       if (req.method === 'GET' && req.url === '/v1/models') return deadProviderKey ? json(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }) : json(200, { data: [] });   // the provider's side of the same fake
-      if (req.method === 'PUT' && req.url.startsWith(`${base}/default/`)) { const name = decodeURIComponent(req.url.split('/').pop()); if (!keys.has(name)) return json(401, {}); keys.set(name, { ...body, Spec: { ...body.Spec, RealKey: '' } }); return json(200, keys.get(name)); }
+      if (req.method === 'PUT' && req.url.startsWith(`${base}/default/`)) { const name = decodeURIComponent(req.url.split('/').pop()); if (!keys.has(name)) return json(401, {}); if (resetSecondPut && log.filter((e) => e.method === 'PUT').length > 1) { req.socket.destroy(); return; } const spec = { ...body.Spec, RealKey: '' }; if (putDrops) delete spec.AIGuardConfig; keys.set(name, { ...body, Spec: spec }); return json(200, keys.get(name)); }
       if (req.method === 'POST' && req.url === base) {
         if (failFirst) return json(failFirst.status, failFirst.body);
         if (resetSecond && keys.size > existing.length) { req.socket.destroy(); return; }
@@ -225,6 +226,7 @@ test('the dry run creates no backup directory and warns when the provider key fi
   try { const r = await run(common(c, s)); assert.equal(r.code, 0, r.all); assert.ok(!fs.existsSync(s.backups)); assert.match(r.all, /readable by (group|others)|chmod 600/i); noSecrets(r.all); } finally { await c.close(); }
 });
 
+const WIRED = `MA_REGISTRY_TENANT=${TENANT}\nMA_LLM_KEY=${VIRT('lab-meridian-llm-key')}\nMA_LLM_KEY_LIMITED=${VIRT('lab-meridian-llm-limited-key')}\n`;
 // ---- the dead provider key of 2026-12-01: both keys were created holding a key Anthropic refuses, and nothing said so until the first call ----
 for (const [mode, args] of [['dry run', []], ['--apply', ['--apply']], ['--update-real-key --apply', ['--update-real-key', '--apply']]]) {
   test(`a provider key Anthropic refuses stops the ${mode} before anything is written`, async () => {
@@ -257,7 +259,7 @@ test('--anthropic-base may only be Anthropic or this machine: the provider key i
 
 test('--update-real-key replaces the provider key inside the two existing keys: same names, same virtual keys, .env untouched, each key backed up first', async () => {
   const old = [full('lab-meridian-llm-key', { AIGuardConfig: { keep: 1 } }), full('lab-meridian-llm-limited-key')];
-  const c = await fakeConsole({ existing: [lab, ...old] }); const s = setup(); const envBefore = fs.readFileSync(s.env, 'utf8');
+  const c = await fakeConsole({ existing: [lab, ...old] }); const s = setup({ envFile: WIRED }); const envBefore = fs.readFileSync(s.env, 'utf8');
   try {
     const dry = await run(common(c, s, ['--update-real-key'])); assert.equal(dry.code, 0, dry.all); assert.match(dry.out, /dry run/i); assert.ok(!c.log.some((e) => e.method === 'PUT'));
     const r = await run(common(c, s, ['--update-real-key', '--apply'])); assert.equal(r.code, 0, r.all); noSecrets(r.all);
@@ -270,9 +272,55 @@ test('--update-real-key replaces the provider key inside the two existing keys: 
 });
 
 test('--update-real-key creates nothing: a missing key stops the run', async () => {
-  const c = await fakeConsole({ existing: [lab, full('lab-meridian-llm-key')] }); const s = setup();
+  const c = await fakeConsole({ existing: [lab, full('lab-meridian-llm-key')] }); const s = setup({ envFile: WIRED });
   try {
     const r = await run(common(c, s, ['--update-real-key', '--apply'])); assert.notEqual(r.code, 0); assert.match(r.all, /lab-meridian-llm-limited-key.*not found/i);
     assert.ok(!c.log.some((e) => e.method === 'POST' || e.method === 'PUT'));
   } finally { await c.close(); }
+});
+
+const both = () => [lab, full('lab-meridian-llm-key', { AIGuardConfig: { keep: 1 } }), full('lab-meridian-llm-limited-key', { AIGuardConfig: { keep: 1 } })];
+const update = async (consoleOpts, setupOpts = { envFile: WIRED }, extra = []) => {
+  const c = await fakeConsole({ existing: both(), ...consoleOpts }); const s = setup(setupOpts);
+  try { const r = await run(common(c, s, ['--update-real-key', '--apply', ...extra])); noSecrets(r.all); return { r, puts: c.log.filter((e) => e.method === 'PUT') }; } finally { await c.close(); }
+};
+
+test('--update-real-key never claims the new provider key works: the console cannot show it', async () => {
+  const { r } = await update({}); assert.equal(r.code, 0, r.all); assert.match(r.out, /NOT (yet )?verified/); assert.doesNotMatch(r.out, /^\s*updated lab-/m);
+});
+
+test('--update-real-key stops before any write when a key is not the one the lab .env holds', async () => {
+  for (const envFile of [`MA_REGISTRY_TENANT=${TENANT}\n`, WIRED.replace(VIRT('lab-meridian-llm-limited-key'), 'sk-orion-someone-else')]) {
+    const { r, puts } = await update({}, { envFile }); assert.notEqual(r.code, 0); assert.match(r.all, /MA_LLM_KEY(_LIMITED)?\b.*(match|\.env)/i); assert.equal(puts.length, 0);
+  }
+});
+
+test('--update-real-key reads each key back and stops before the second one when anything else changed', async () => {
+  const { r, puts } = await update({ putDrops: true }); assert.notEqual(r.code, 0); assert.match(r.all, /lab-meridian-llm-key.*AIGuardConfig/); assert.equal(puts.length, 1); assert.match(r.all, /backup/i);
+});
+
+test('--update-real-key says which key was sent and which may have applied when the connection drops', async () => {
+  const { r } = await update({ resetSecondPut: true }); assert.notEqual(r.code, 0);
+  assert.match(r.all, /lab-meridian-llm-key accepted/i); assert.match(r.all, /lab-meridian-llm-limited-key.*may/i); assert.match(r.all, /re-run/i);
+});
+
+test('--update-real-key refuses an expired key', async () => {
+  const c = await fakeConsole({ existing: [lab, full('lab-meridian-llm-key', { NotAfter: '2026-01-01T00:00:00.000Z' }), full('lab-meridian-llm-limited-key')] }); const s = setup({ envFile: WIRED });
+  try { const r = await run(common(c, s, ['--update-real-key', '--apply'])); assert.notEqual(r.code, 0); assert.match(r.all, /expired/i); assert.ok(!c.log.some((e) => e.method === 'PUT')); } finally { await c.close(); }
+});
+
+test('reusing an existing key says its stored provider key was not changed or checked, and names --update-real-key', async () => {
+  const c = await fakeConsole({ existing: [lab, full('lab-meridian-llm-key'), full('lab-meridian-llm-limited-key')] }); const s = setup();
+  try { const r = await run(common(c, s, ['--apply'])); assert.equal(r.code, 0, r.all); assert.match(r.out, /provider key.*not (changed|checked)/i); assert.match(r.out, /--update-real-key/); } finally { await c.close(); }
+});
+
+test('a busy or broken provider is not reported as a refused key, and nothing is written', async () => {
+  const c = await fakeConsole({ existing: [lab], providerStatus: 529 }); const s = setup();
+  try { const r = await run(common(c, s, ['--apply'])); assert.notEqual(r.code, 0); assert.match(r.all, /could not confirm.*529/i); assert.doesNotMatch(r.all, /refused the provider key/i); assert.ok(!c.log.some((e) => e.method === 'POST')); } finally { await c.close(); }
+});
+
+test('run through a symlinked path it still runs (it must not exit 0 having done nothing)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-link-')); const link = path.join(dir, 'owner'); fs.symlinkSync(path.dirname(script), link);
+  const r = await new Promise((resolve) => { const p = spawn(process.execPath, [path.join(link, 'create-llm-keys.mjs'), '--nonsense']); let all = ''; p.stderr.on('data', (d) => { all += d; }); p.on('close', (code) => resolve({ code, all })); });
+  assert.notEqual(r.code, 0); assert.match(r.all, /unknown argument/);
 });

@@ -15,7 +15,7 @@ node scripts/owner/create-llm-keys.mjs --env-file <path to the lab's .env> --app
 ```
 The PingOne Privilege app must be open and its console answering (port 8643). Each run first asks Anthropic whether the provider key works, and writes nothing if it does not.
 
-**A dead or rotated provider key** (calls through a Privilege key answer `401 invalid x-api-key`): point the script at the new one. It replaces the key inside both existing Privilege keys, so the `.env` and Bitwarden items stay as they are.
+**A dead or rotated provider key** (calls through a Privilege key answer `401 invalid x-api-key`): point the script at the new one. It sends the new key into both existing Privilege keys and keeps their names and virtual keys, so the `.env` and Bitwarden items stay as they are. The console accepting that is not proof it took the key (it never shows a stored one, and this has not yet been tried on the real tenant): one LLM call through each virtual key after about 4 minutes is the proof. If calls still answer `401 invalid x-api-key`, the other route is delete and recreate.
 ```
 node scripts/owner/create-llm-keys.mjs --env-file <path to the lab's .env> --key-file <file> --key-var <NAME> --update-real-key            # dry run
 node scripts/owner/create-llm-keys.mjs --env-file <path to the lab's .env> --key-file <file> --key-var <NAME> --update-real-key --apply
