@@ -4,14 +4,19 @@
 //
 //   node scripts/owner/create-llm-keys.mjs             # DRY RUN (default): reads the console, writes nothing, prints the plan (names and lengths only)
 //   node scripts/owner/create-llm-keys.mjs --apply     # creates the missing keys and writes the .env lines
+//   node scripts/owner/create-llm-keys.mjs --update-real-key [--apply]   # replaces the provider key INSIDE the two existing keys (a dead or rotated one); names and virtual keys stay
+//
+// Every run first asks Anthropic (GET /v1/models) whether the provider key works, and stops before writing anything when it does not.
 //
 // Flags: --env-file <lab .env> (default: this repo's .env), --key-file <file holding the Anthropic key> (default ~/.config/demo-kit/anthropic-real-key.env), --key-var <NAME> (which
 // variable, when the file has several), --a2a-env <the A2A lab's .env, read for ANTHROPIC_BASE_URL> or --gateway-url <https://.../llm/anthropic>, --model (default claude-haiku-4-5),
-// --custodian-from <existing key whose custodian is copied> (default lab-agent), --console-base (default https://local.procyon.ai:8643), --backup-dir (default ~/.config/demo-kit/backups).
+// --custodian-from <existing key whose custodian is copied> (default lab-agent), --console-base (default https://local.procyon.ai:8643), --backup-dir (default ~/.config/demo-kit/backups),
+// --anthropic-base (default https://api.anthropic.com; only that or this machine).
 //
 // Secrets: the provider key is read from the file at run time, sent to the console in the create body only, and never printed, logged or written to the lab .env. The virtual keys the
 // console returns go straight into the lab .env (mode 600; the .env is backed up first, mode 600) and are never printed. Nothing existing is overwritten or deleted: a key that already
 // exists with the same Spec is reused, one that differs stops the run. If the second create fails the first is kept and the run says so (re-run to create the missing one).
+// --update-real-key is the one exception: it PUTs each of the two keys back as read with only the provider key changed, after saving what it read (mode 600) in the backup directory.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,13 +36,13 @@ export const KEYS = [
 const TPM = 20000;
 
 function parseArgs(argv) {
-  const o = { apply: false, envFile: path.join(repoRoot, '.env'), keyFile: path.join(os.homedir(), '.config/demo-kit/anthropic-real-key.env'), keyVar: null,
+  const o = { apply: false, updateRealKey: false, anthropicBase: 'https://api.anthropic.com', envFile: path.join(repoRoot, '.env'), keyFile: path.join(os.homedir(), '.config/demo-kit/anthropic-real-key.env'), keyVar: null,
     a2aEnv: path.join(os.homedir(), 'Development/AI-DEMO-Standalone/standalone/privilege-a2a-anthropic-demo-LAB/.env'), gatewayUrl: null, model: 'claude-haiku-4-5',
     custodianFrom: 'lab-agent', consoleBase: 'https://local.procyon.ai:8643', backupDir: path.join(os.homedir(), '.config/demo-kit/backups'), expiry: null };
-  const takes = { '--env-file': 'envFile', '--key-file': 'keyFile', '--key-var': 'keyVar', '--a2a-env': 'a2aEnv', '--gateway-url': 'gatewayUrl', '--model': 'model', '--custodian-from': 'custodianFrom', '--console-base': 'consoleBase', '--backup-dir': 'backupDir', '--expiry': 'expiry' };
+  const takes = { '--env-file': 'envFile', '--key-file': 'keyFile', '--key-var': 'keyVar', '--a2a-env': 'a2aEnv', '--gateway-url': 'gatewayUrl', '--model': 'model', '--custodian-from': 'custodianFrom', '--console-base': 'consoleBase', '--backup-dir': 'backupDir', '--expiry': 'expiry', '--anthropic-base': 'anthropicBase' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--apply') o.apply = true; else if (a === '--dry-run') o.apply = false;
+    if (a === '--apply') o.apply = true; else if (a === '--dry-run') o.apply = false; else if (a === '--update-real-key') o.updateRealKey = true;
     else if (takes[a]) { o[takes[a]] = argv[++i]; if (o[takes[a]] === undefined) throw new Error(`${a} needs a value`); }
     else throw new Error(`unknown argument ${a}`);
   }
@@ -58,6 +63,19 @@ export async function assertLoopbackConsole(base, lookup = (h) => dns.lookup(h, 
     throw new Error(`the console name ${u.hostname} does not resolve to loopback only (${addrs.join(', ') || 'no address'}): refusing to send the provider key over unverified TLS to it`);
   }
   throw new Error(`--console-base must be a loopback address (or https://local.procyon.ai resolving to loopback): refusing to send the provider key to ${u.hostname}`);
+}
+
+// The provider's own answer on whether the key works, asked before it is stored anywhere (both keys were once created holding a dead one).
+function assertAnthropicBase(base) {
+  let u; try { u = new URL(base); } catch { throw new Error('--anthropic-base is not a URL'); }
+  if (LOOPBACK.test(u.hostname) || (u.protocol === 'https:' && u.hostname === 'api.anthropic.com')) return;
+  throw new Error('--anthropic-base must be https://api.anthropic.com (or loopback): the provider key is not sent anywhere else');
+}
+async function checkProviderKey(base, realKey) {
+  let res;
+  try { res = await fetch(`${base.replace(/\/+$/, '')}/v1/models`, { redirect: 'error', headers: { 'x-api-key': realKey, 'anthropic-version': '2023-06-01' }, signal: AbortSignal.timeout(20_000) }); }
+  catch (e) { return fail(`could not ask Anthropic whether the provider key works (${String(e?.cause?.code ?? e?.name ?? 'Error').slice(0, 40)}): nothing was written`); }   // never e.message: it can echo a header
+  if (res.status !== 200) return fail(`Anthropic refused the provider key (HTTP ${res.status}): nothing was written. Point --key-file (and --key-var) at a working key.`);
 }
 
 // ---- the console API (the local desktop app's listener; a self-signed certificate, so it is verified by being loopback and by name) ----
@@ -123,14 +141,41 @@ function setEnvLines(file, pairs) {
   fs.writeFileSync(tmp, `${out.join(eol)}${eol}`, { mode: 0o600, flag: 'wx' }); fs.chmodSync(tmp, 0o600); fs.renameSync(tmp, file);
 }
 
+// Replaces the provider key inside the two existing keys. A PUT of the object as read keeps everything else, the virtual key included, so the .env and the vault stay right.
+async function updateRealKey(o, { tenant, keyVar, realKey }) {
+  const base = `/api/${tenant}/v1/agentaccesskeys`;
+  const have = [];
+  for (const k of KEYS) {
+    const g = await consoleRequest(o.consoleBase, 'GET', `${base}/default/${encodeURIComponent(k.name)}`);
+    if (g.status !== 200 || g.json?.ObjectMeta?.Name !== k.name || !g.json?.Spec) return fail(`${k.name}: not found (HTTP ${g.status}). Nothing was changed; create the keys first (run without --update-real-key).`);
+    if (g.json.Spec.Provider !== 'anthropic' || g.json.Spec.Revoked === true) return fail(`${k.name}: not an active anthropic key. Nothing was changed.`);
+    have.push([k, g.json]);
+  }
+  console.log(`${o.apply ? 'APPLY' : 'dry run (nothing is changed; add --apply)'}: tenant ${tenant.slice(0, 8)}…`);
+  console.log(`Anthropic key: variable ${keyVar} in ${o.keyFile}, ${realKey.length} chars, accepted by Anthropic (the value is never shown)`);
+  for (const [k] of have) console.log(`  ${k.name} (${k.for}): replace the provider key; name, limits and virtual key stay`);
+  if (!o.apply) return;
+  fs.mkdirSync(o.backupDir, { recursive: true, mode: 0o700 });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-'); const done = [];
+  for (const [k, obj] of have) {
+    fs.writeFileSync(path.join(o.backupDir, `${k.name}.${stamp}.json`), JSON.stringify(obj, null, 2), { mode: 0o600, flag: 'wx' });
+    const r = await consoleRequest(o.consoleBase, 'PUT', `${base}/default/${encodeURIComponent(k.name)}`, { ...obj, Spec: { ...obj.Spec, RealKey: realKey } });
+    if (r.status < 200 || r.status > 299) { console.error(`${done.length ? `${done.join(', ')} updated` : 'nothing updated'}; ${k.name} failed (HTTP ${r.status}${reasonOf(r, realKey)}). Re-run to finish.`); process.exit(1); }
+    done.push(k.name); console.log(`  updated ${k.name}`);
+  }
+  console.log('Next: wait about 4 minutes for the gateway. The console never shows a stored provider key, so one LLM call is the check. The lab .env and the Bitwarden items are unchanged.');
+}
+
 async function main() {
   let o; try { o = parseArgs(process.argv.slice(2)); } catch (e) { return fail(e.message); }
-  try { await assertLoopbackConsole(o.consoleBase); } catch (e) { return fail(e.message); }
+  try { await assertLoopbackConsole(o.consoleBase); assertAnthropicBase(o.anthropicBase); } catch (e) { return fail(e.message); }
   if (!/^[\w.:-]{1,80}$/.test(o.model)) return fail('--model must be a plain model name (letters, digits, dot, dash, colon, underscore)');
   const labEnv = readEnv(o.envFile); if (!labEnv) return fail(`cannot read the lab .env at ${o.envFile}`);
   const tenant = labEnv.MA_REGISTRY_TENANT; if (!tenant) return fail(`MA_REGISTRY_TENANT is not set in ${o.envFile} (the Privilege environment id)`);
   const [keyVar, realKey] = pickProviderKey(o.keyFile, o.keyVar);
   if (fs.statSync(o.keyFile).mode & 0o077) console.error(`warning: ${o.keyFile} is readable by group or others: chmod 600 it`);
+  await checkProviderKey(o.anthropicBase, realKey);
+  if (o.updateRealKey) return updateRealKey(o, { tenant, keyVar, realKey });
   const gateway = gatewayUrlOf(o);
   const expiry = o.expiry ?? new Date(Date.now() + 90 * 86_400_000).toISOString().replace(/T.*$/, 'T00:00:00.000Z');
 

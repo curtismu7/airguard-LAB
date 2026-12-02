@@ -13,7 +13,14 @@ an `llm-plan` hop. MA3 uses a second key whose limit is deliberately low, sends 
 node scripts/owner/create-llm-keys.mjs --env-file <path to the lab's .env>            # DRY RUN: prints the plan, creates nothing
 node scripts/owner/create-llm-keys.mjs --env-file <path to the lab's .env> --apply    # creates the keys and writes the .env
 ```
-The PingOne Privilege app must be open and its console answering (port 8643). The steps below are what the script does, kept for doing it by hand in the console.
+The PingOne Privilege app must be open and its console answering (port 8643). Each run first asks Anthropic whether the provider key works, and writes nothing if it does not.
+
+**A dead or rotated provider key** (calls through a Privilege key answer `401 invalid x-api-key`): point the script at the new one. It replaces the key inside both existing Privilege keys, so the `.env` and Bitwarden items stay as they are.
+```
+node scripts/owner/create-llm-keys.mjs --env-file <path to the lab's .env> --key-file <file> --key-var <NAME> --update-real-key            # dry run
+node scripts/owner/create-llm-keys.mjs --env-file <path to the lab's .env> --key-file <file> --key-var <NAME> --update-real-key --apply
+```
+The steps below are what the script does, kept for doing it by hand in the console.
 
 ## Before you start
 - The PingOne Privilege desktop app is open, signed in (PingID tap done), and `AgentState` reads `connected`. MFA stays on.

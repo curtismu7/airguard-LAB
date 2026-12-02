@@ -15,17 +15,19 @@ const REAL = 'sk-ant-api03-REALKEYVALUE-ZZZ';
 const VIRT = (name) => `sk-orion-virtual-${name}-VV`;
 const CUSTODIAN = { RefKind: 'User', RefID: 'Q1VTVE9ESUFO' };
 
-async function fakeConsole({ existing = [], failSecond = false, resetSecond = false, noVirtualInPost = false, failFirst = null } = {}) {
+async function fakeConsole({ existing = [], failSecond = false, resetSecond = false, noVirtualInPost = false, failFirst = null, deadProviderKey = false } = {}) {
   const keys = new Map(existing.map((k) => [k.ObjectMeta.Name, k]));
   const log = [];
   const server = http.createServer((req, res) => {
     let raw = ''; req.on('data', (c) => { raw += c; });
     req.on('end', () => {
-      const body = raw ? JSON.parse(raw) : null; log.push({ method: req.method, url: req.url, body });
+      const body = raw ? JSON.parse(raw) : null; log.push({ method: req.method, url: req.url, body, apiKey: req.headers['x-api-key'] });
       const json = (s, o) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
       const base = `/api/${TENANT}/v1/agentaccesskeys`;
       if (req.method === 'GET' && req.url.startsWith(`${base}?`)) return json(200, { AgentAccessKeys: [...keys.values()] });
       if (req.method === 'GET' && req.url.startsWith(`${base}/default/`)) { const k = keys.get(decodeURIComponent(req.url.split('/').pop())); return k ? json(200, k) : json(404, {}); }
+      if (req.method === 'GET' && req.url === '/v1/models') return deadProviderKey ? json(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }) : json(200, { data: [] });   // the provider's side of the same fake
+      if (req.method === 'PUT' && req.url.startsWith(`${base}/default/`)) { const name = decodeURIComponent(req.url.split('/').pop()); if (!keys.has(name)) return json(401, {}); keys.set(name, { ...body, Spec: { ...body.Spec, RealKey: '' } }); return json(200, keys.get(name)); }
       if (req.method === 'POST' && req.url === base) {
         if (failFirst) return json(failFirst.status, failFirst.body);
         if (resetSecond && keys.size > existing.length) { req.socket.destroy(); return; }
@@ -52,7 +54,7 @@ const run = (args, extraEnv = {}) => new Promise((resolve) => {
   const p = spawn(process.execPath, [script, ...args], { env: { ...process.env, ...extraEnv } }); let out = ''; let err = '';
   p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; }); p.on('close', (code) => resolve({ code, out, err, all: out + err }));
 });
-const common = (c, s, extra = []) => ['--console-base', c.base, '--env-file', s.env, '--key-file', s.kf, '--a2a-env', s.a2a, '--backup-dir', s.backups, ...extra];
+const common = (c, s, extra = []) => ['--console-base', c.base, '--anthropic-base', c.base, '--env-file', s.env, '--key-file', s.kf, '--a2a-env', s.a2a, '--backup-dir', s.backups, ...extra];
 const lab = { ObjectMeta: { Name: 'lab-agent', Namespace: 'default' }, Spec: { Provider: 'anthropic', Scopes: { Elems: ['llm'] }, UserRef: CUSTODIAN, VirtualKey: 'sk-orion-other' } };
 const noSecrets = (text) => { assert.ok(!text.includes(REAL), 'the provider key is never printed'); assert.ok(!/sk-orion-virtual/.test(text), 'a virtual key is never printed'); };
 
@@ -221,4 +223,56 @@ test('a connection reset on the second create still says the first key was creat
 test('the dry run creates no backup directory and warns when the provider key file is readable by others', async () => {
   const c = await fakeConsole({ existing: [lab] }); const s = setup(); fs.chmodSync(s.kf, 0o644);
   try { const r = await run(common(c, s)); assert.equal(r.code, 0, r.all); assert.ok(!fs.existsSync(s.backups)); assert.match(r.all, /readable by (group|others)|chmod 600/i); noSecrets(r.all); } finally { await c.close(); }
+});
+
+// ---- the dead provider key of 2026-12-01: both keys were created holding a key Anthropic refuses, and nothing said so until the first call ----
+for (const [mode, args] of [['dry run', []], ['--apply', ['--apply']], ['--update-real-key --apply', ['--update-real-key', '--apply']]]) {
+  test(`a provider key Anthropic refuses stops the ${mode} before anything is written`, async () => {
+    const c = await fakeConsole({ existing: [lab, full('lab-meridian-llm-key'), full('lab-meridian-llm-limited-key')], deadProviderKey: true }); const s = setup();
+    try {
+      const r = await run(common(c, s, args)); assert.notEqual(r.code, 0); noSecrets(r.all); assert.match(r.all, /Anthropic refused.*401/i);
+      assert.ok(!c.log.some((e) => e.method === 'POST' || e.method === 'PUT'), 'nothing is written'); assert.ok(!fs.existsSync(s.backups));
+    } finally { await c.close(); }
+  });
+}
+
+test('the provider key is checked with the provider before a create', async () => {
+  const c = await fakeConsole({ existing: [lab] }); const s = setup();
+  try {
+    const r = await run(common(c, s, ['--apply'])); assert.equal(r.code, 0, r.all);
+    const check = c.log.findIndex((e) => e.url === '/v1/models'); assert.ok(check >= 0 && check < c.log.findIndex((e) => e.method === 'POST')); assert.equal(c.log[check].apiKey, REAL);
+  } finally { await c.close(); }
+});
+
+test('--anthropic-base may only be Anthropic or this machine: the provider key is not sent anywhere else', async () => {
+  const c = await fakeConsole({ existing: [lab] });
+  try {
+    for (const base of ['https://api.anthropic.com.example.test', 'http://api.anthropic.com', 'https://203.0.113.5']) {
+      const s = setup(); const r = await run(['--console-base', c.base, '--anthropic-base', base, '--env-file', s.env, '--key-file', s.kf, '--a2a-env', s.a2a, '--backup-dir', s.backups]);
+      assert.notEqual(r.code, 0, base); assert.match(r.all, /--anthropic-base/, base); noSecrets(r.all);
+    }
+    assert.equal(c.log.length, 0);
+  } finally { await c.close(); }
+});
+
+test('--update-real-key replaces the provider key inside the two existing keys: same names, same virtual keys, .env untouched, each key backed up first', async () => {
+  const old = [full('lab-meridian-llm-key', { AIGuardConfig: { keep: 1 } }), full('lab-meridian-llm-limited-key')];
+  const c = await fakeConsole({ existing: [lab, ...old] }); const s = setup(); const envBefore = fs.readFileSync(s.env, 'utf8');
+  try {
+    const dry = await run(common(c, s, ['--update-real-key'])); assert.equal(dry.code, 0, dry.all); assert.match(dry.out, /dry run/i); assert.ok(!c.log.some((e) => e.method === 'PUT'));
+    const r = await run(common(c, s, ['--update-real-key', '--apply'])); assert.equal(r.code, 0, r.all); noSecrets(r.all);
+    const puts = c.log.filter((e) => e.method === 'PUT'); assert.equal(puts.length, 2);
+    assert.deepEqual(puts.map((p) => p.url.split('/').slice(-2).join('/')), ['default/lab-meridian-llm-key', 'default/lab-meridian-llm-limited-key']);
+    for (const [i, p] of puts.entries()) assert.deepEqual(p.body, { ...old[i], Spec: { ...old[i].Spec, RealKey: REAL } }, 'the whole object as read, with only the provider key changed');
+    assert.ok(!c.log.some((e) => e.method === 'POST' || e.method === 'DELETE')); assert.equal(fs.readFileSync(s.env, 'utf8'), envBefore);
+    const backups = fs.readdirSync(s.backups); assert.equal(backups.length, 2); for (const f of backups) assert.equal(fs.statSync(path.join(s.backups, f)).mode & 0o777, 0o600);
+  } finally { await c.close(); }
+});
+
+test('--update-real-key creates nothing: a missing key stops the run', async () => {
+  const c = await fakeConsole({ existing: [lab, full('lab-meridian-llm-key')] }); const s = setup();
+  try {
+    const r = await run(common(c, s, ['--update-real-key', '--apply'])); assert.notEqual(r.code, 0); assert.match(r.all, /lab-meridian-llm-limited-key.*not found/i);
+    assert.ok(!c.log.some((e) => e.method === 'POST' || e.method === 'PUT'));
+  } finally { await c.close(); }
 });
