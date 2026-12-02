@@ -163,7 +163,7 @@ async function updateRealKey(o, { tenant, keyVar, realKey, labEnv }) {
     const sp = g.json.Spec;
     if (sp.Provider !== 'anthropic' || sp.Revoked === true) return fail(`${k.name}: not an active anthropic key. Nothing was changed.`);
     if (!(Date.parse(sp.NotAfter) > Date.now())) return fail(`${k.name}: expired (or has no expiry date). Nothing was changed.`);
-    if (!sp.VirtualKey || sp.VirtualKey !== labEnv[k.envName]) return fail(`${k.name}: the console's virtual key does not match ${k.envName} in the lab .env, so a PUT of what was read cannot be trusted. Nothing was changed.`);
+    if (!sp.VirtualKey || sp.VirtualKey !== labEnv[k.envName]) return fail(`${k.name}: the console's virtual key does not match ${k.envName} in the lab .env, so a PUT of what was read cannot be trusted. Nothing was changed. (If the .env was never written, run once with plain --apply first: it reuses the keys and writes it.)`);
     have.push([k, g.json]);
   }
   console.log(`${o.apply ? 'APPLY' : 'dry run (nothing is changed; add --apply)'}: tenant ${tenant.slice(0, 8)}…`);
@@ -181,7 +181,7 @@ async function updateRealKey(o, { tenant, keyVar, realKey, labEnv }) {
       if (r.status < 200 || r.status > 299) { console.error(`${state()}; ${k.name} refused (HTTP ${r.status}${reasonOf(r, realKey)}). Re-run to finish.`); process.exit(1); }
       const after = await consoleRequest(o.consoleBase, 'GET', one(k.name));
       const diff = after.status === 200 ? changedFields(obj, after.json) : [`unreadable (HTTP ${after.status})`];
-      if (diff.length) { console.error(`${state()}; STOPPED: ${k.name} reads back with other fields changed: ${diff.join(', ')}. Compare with the backup ${backup} and fix it in the console before going on.`); process.exit(1); }
+      if (diff.length) { console.error(`${state()}; STOPPED: ${k.name} reads back with other fields changed: ${diff.join(', ')}. Compare with the backup ${backup} and fix it in the console. Do NOT re-run until it is fixed: a re-run compares against the changed key.`); process.exit(1); }
     } catch (e) { console.error(`${state()}; ${k.name}: the change may or may not have applied (${String(e.message).slice(0, 120)}). Re-run: sending it again is safe.`); process.exit(1); }
     done.push(k.name); console.log(`  ${k.name}: the console accepted the change; other fields read back the same`);
   }
