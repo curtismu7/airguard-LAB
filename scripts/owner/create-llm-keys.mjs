@@ -195,7 +195,8 @@ async function main() {
   const labEnv = readEnv(o.envFile); if (!labEnv) return fail(`cannot read the lab .env at ${o.envFile}`);
   const tenant = labEnv.MA_REGISTRY_TENANT; if (!tenant) return fail(`MA_REGISTRY_TENANT is not set in ${o.envFile} (the Privilege environment id)`);
   const [keyVar, realKey] = pickProviderKey(o.keyFile, o.keyVar);
-  if (fs.statSync(o.keyFile).mode & 0o077) console.error(`warning: ${o.keyFile} is readable by group or others: chmod 600 it`);
+  const keyStat = fs.statSync(o.keyFile);
+  if (keyStat.isFile() && keyStat.mode & 0o077) console.error(`warning: ${o.keyFile} is readable by group or others: chmod 600 it`);
   await checkProviderKey(o.anthropicBase, realKey);
   if (o.updateRealKey) return updateRealKey(o, { tenant, keyVar, realKey, labEnv });
   const gateway = gatewayUrlOf(o);
