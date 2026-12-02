@@ -68,7 +68,7 @@ function consoleRequest(base, method, urlPath, body) {
     const req = lib.request({ hostname: u.hostname, port: u.port, path: urlPath, method, rejectUnauthorized: false, servername: u.hostname, timeout: 30_000,
       headers: { 'x-procyon-session-id': crypto.randomUUID(), ...(data ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } : {}) } }, (res) => {
       let raw = ''; res.on('data', (c) => { raw += c; });
-      res.on('end', () => { let json = null; try { json = raw ? JSON.parse(raw) : null; } catch { /* not JSON */ } resolve({ status: res.statusCode, json }); });
+      res.on('end', () => { let json = null; try { json = raw ? JSON.parse(raw) : null; } catch { /* not JSON */ } resolve({ status: res.statusCode, json, raw }); });
     });
     req.on('timeout', () => req.destroy(new Error('the console did not answer in 30 s'))); req.on('error', (e) => reject(new Error(`the console is not reachable (${e.code ?? e.message}): open the PingOne Privilege app and check that port 8643 listens`)));
     if (data) req.write(data); req.end();
@@ -96,7 +96,14 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sameSpec = (e, want, { model, userRef, now = Date.now() }) => { const sp = e?.Spec ?? {}; return sp.Provider === 'anthropic' && same(sp.Scopes?.Elems ?? [], ['llm']) && sp.RPMLimit === want.rpm && sp.TPMLimit === TPM && sp.BudgetUSD === want.budget && sp.BudgetDuration === 'monthly'
   && same(sp.AllowedModels?.Elems ?? [], [model]) && sp.Revoked !== true && Date.parse(sp.NotAfter) > now && sp.UserRef?.RefKind === userRef.RefKind && sp.UserRef?.RefID === userRef.RefID; };
 
-function bodyFor(k, { realKey, userRef, model, expiry }) {
+// The console's own reason for a refusal, cut short, with the provider key and anything key-shaped masked.
+function reasonOf(r, realKey) {
+  const t = r.json?.message ?? r.json?.error ?? r.json?.Message ?? r.json?.Error ?? r.raw ?? '';
+  const s = (typeof t === 'string' ? t : JSON.stringify(t)).split(realKey).join('[key]').replace(/sk-[A-Za-z0-9_-]{8,}/g, '[key]').replace(/\s+/g, ' ').trim().slice(0, 200);
+  return s ? `: ${s}` : '';
+}
+
+function bodyFor(k,{ realKey, userRef, model, expiry }) {
   return {
     ObjectMeta: { Kind: 'AgentAccessKey', Name: k.name, Namespace: 'default', Labels: { Map: {} }, CTags: { Map: { capability: 'llm-gateway', env: 'demo', protection: 'governed', purpose: 'airguard-real-ma2-ma3', source: 'airguard-lab' } } },
     Spec: { Provider: 'anthropic', RealKey: realKey, UserRef: userRef, AllowedModels: { Elems: [model] }, RPMLimit: k.rpm, TPMLimit: TPM, BudgetUSD: k.budget, BudgetDuration: 'monthly', NotAfter: expiry, Revoked: false, Scopes: { Elems: ['llm'] } },
@@ -157,7 +164,7 @@ async function main() {
       let key = p.have;
       if (p.action === 'create') {
         const r = await consoleRequest(o.consoleBase, 'POST', base, bodyFor(p, { realKey, userRef, model: o.model, expiry }));
-        if (r.status < 200 || r.status > 299) { console.error(`${state()}; ${p.name} failed (HTTP ${r.status}, not created). Fix the cause and re-run: a key already created is reused.`); process.exit(1); }
+        if (r.status < 200 || r.status > 299) { console.error(`${state()}; ${p.name} failed (HTTP ${r.status}, not created${reasonOf(r, realKey)}). Fix the cause and re-run: a key already created is reused.`); process.exit(1); }
         created.push(p.name); key = r.json;
         console.log(`  created ${p.name}`);
       }

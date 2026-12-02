@@ -15,7 +15,7 @@ const REAL = 'sk-ant-api03-REALKEYVALUE-ZZZ';
 const VIRT = (name) => `sk-orion-virtual-${name}-VV`;
 const CUSTODIAN = { RefKind: 'User', RefID: 'Q1VTVE9ESUFO' };
 
-async function fakeConsole({ existing = [], failSecond = false, resetSecond = false, noVirtualInPost = false } = {}) {
+async function fakeConsole({ existing = [], failSecond = false, resetSecond = false, noVirtualInPost = false, failFirst = null } = {}) {
   const keys = new Map(existing.map((k) => [k.ObjectMeta.Name, k]));
   const log = [];
   const server = http.createServer((req, res) => {
@@ -27,6 +27,7 @@ async function fakeConsole({ existing = [], failSecond = false, resetSecond = fa
       if (req.method === 'GET' && req.url.startsWith(`${base}?`)) return json(200, { AgentAccessKeys: [...keys.values()] });
       if (req.method === 'GET' && req.url.startsWith(`${base}/default/`)) { const k = keys.get(decodeURIComponent(req.url.split('/').pop())); return k ? json(200, k) : json(404, {}); }
       if (req.method === 'POST' && req.url === base) {
+        if (failFirst) return json(failFirst.status, failFirst.body);
         if (resetSecond && keys.size > existing.length) { req.socket.destroy(); return; }
         if (failSecond && keys.size > existing.length) return json(500, { error: 'boom' });
         const name = body.ObjectMeta.Name; const saved = { ...body, Spec: { ...body.Spec, RealKey: '', VirtualKey: VIRT(name) } }; keys.set(name, saved);
@@ -123,6 +124,14 @@ for (const [why, over] of [['revoked', { Revoked: true }], ['expired', { NotAfte
   });
 }
 
+test('a refused create prints the console reason (cut short, the provider key redacted) so the cause can be read', async () => {
+  const c = await fakeConsole({ existing: [lab], failFirst: { status: 401, body: { message: `invalid x-api-key ${REAL} rejected by provider` } } }); const s = setup();
+  try {
+    const r = await run(common(c, s, ['--apply'])); assert.notEqual(r.code, 0); noSecrets(r.all);
+    assert.match(r.all, /HTTP 401/); assert.match(r.all, /invalid x-api-key/); assert.match(r.all, /not created/);
+    assert.equal(fs.readFileSync(s.env, 'utf8'), `MA_REGISTRY_TENANT=${TENANT}\nMA_DEMO_USERNAME=demouser\nOTHER=keep-me\n`);
+  } finally { await c.close(); }
+});
 test('a failure creating the second key keeps the first and says so; the .env is left unchanged', async () => {
   const c = await fakeConsole({ existing: [lab], failSecond: true }); const s = setup();
   try {
