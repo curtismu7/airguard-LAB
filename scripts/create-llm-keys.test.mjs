@@ -77,6 +77,8 @@ test('--apply creates both keys with the right Spec, writes four .env lines (mod
     const [a, b] = posts.map((p) => p.body);
     assert.equal(a.ObjectMeta.Name, 'lab-meridian-llm-key'); assert.equal(b.ObjectMeta.Name, 'lab-meridian-llm-limited-key'); assert.equal(a.ObjectMeta.Namespace, 'default');
     for (const k of [a, b]) {
+      assert.equal(k.ObjectMeta.Tenant, TENANT, 'the console authorizes the write against the tenant in the body');
+      assert.equal(Buffer.from(k.ObjectMeta.ID, 'base64').toString(), `${TENANT}@@@default@@@${k.ObjectMeta.Name}`);
       assert.equal(k.Spec.Provider, 'anthropic'); assert.deepEqual(k.Spec.Scopes.Elems, ['llm']); assert.deepEqual(k.Spec.AllowedModels.Elems, ['claude-haiku-4-5']);
       assert.equal(k.Spec.RealKey, REAL, 'the provider key goes to the console, in the create body only'); assert.deepEqual(k.Spec.UserRef, CUSTODIAN, 'custodian copied from lab-agent');
       assert.ok(k.Spec.BudgetUSD > 0 && k.Spec.BudgetDuration === 'monthly'); assert.match(k.Spec.NotAfter, /^20\d\d-\d\d-\d\dT/); assert.equal(k.Spec.VirtualKey, undefined);
