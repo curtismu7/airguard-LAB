@@ -103,9 +103,9 @@ function reasonOf(r, realKey) {
   return s ? `: ${s}` : '';
 }
 
-function bodyFor(k,{ realKey, userRef, model, expiry }) {
+function bodyFor(k, { tenant, realKey, userRef, model, expiry }) {
   return {
-    ObjectMeta: { Kind: 'AgentAccessKey', Name: k.name, Namespace: 'default', Labels: { Map: {} }, CTags: { Map: { capability: 'llm-gateway', env: 'demo', protection: 'governed', purpose: 'airguard-real-ma2-ma3', source: 'airguard-lab' } } },
+    ObjectMeta: { Kind: 'AgentAccessKey', Tenant: tenant, ID: Buffer.from(`${tenant}@@@default@@@${k.name}`).toString('base64'), Name: k.name, Namespace: 'default', Labels: { Map: {} }, CTags: { Map: { capability: 'llm-gateway', env: 'demo', protection: 'governed', purpose: 'airguard-real-ma2-ma3', source: 'airguard-lab' } } },
     Spec: { Provider: 'anthropic', RealKey: realKey, UserRef: userRef, AllowedModels: { Elems: [model] }, RPMLimit: k.rpm, TPMLimit: TPM, BudgetUSD: k.budget, BudgetDuration: 'monthly', NotAfter: expiry, Revoked: false, Scopes: { Elems: ['llm'] } },
   };
 }
@@ -163,7 +163,7 @@ async function main() {
     for (const p of plan) {
       let key = p.have;
       if (p.action === 'create') {
-        const r = await consoleRequest(o.consoleBase, 'POST', base, bodyFor(p, { realKey, userRef, model: o.model, expiry }));
+        const r = await consoleRequest(o.consoleBase, 'POST', base, bodyFor(p, { tenant, realKey, userRef, model: o.model, expiry }));
         if (r.status < 200 || r.status > 299) { console.error(`${state()}; ${p.name} failed (HTTP ${r.status}, not created${reasonOf(r, realKey)}). Fix the cause and re-run: a key already created is reused.`); process.exit(1); }
         created.push(p.name); key = r.json;
         console.log(`  created ${p.name}`);
