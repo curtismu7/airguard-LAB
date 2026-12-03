@@ -1,5 +1,5 @@
 // MA2 and MA3 in Real (owner, 2026-12-01): a real call to the Privilege AI gateway's LLM route with a virtual key. MA2 (a normal key) shows an llm-plan hop; MA3 (a dedicated
-// key with a deliberately low limit) sends a short loop and shows the gateway's OWN refusal (429, tokens_rate_limit_exceeded, retry-after). Against fakes only: the fake PingOne
+// key with a deliberately low limit) sends a short loop and shows the gateway's OWN refusal (429, rate_limit_exceeded, retry-after). Against fakes only: the fake PingOne
 // and Agent Gateway of real.test.js, and a fake LLM gateway that answers the way the Privilege gateway does. A refusal hop exists only when a real 429 came back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,6 +17,10 @@ import { llmConfig, llmCall, llmLoop } from '../src/llm.js';
 const KEY = 'test-normal-key-1111';
 const KEY_LIMITED = 'test-limited-key-2222';
 const MODEL = 'test-model-x';
+
+// The gateway's own limit reply as observed live on 2026-12-02 (headers and body). A relayed provider reply carries anthropic-ratelimit-* headers.
+const GATEWAY_429 = { error: { message: 'rate limit exceeded', type: 'rate_limit_error', code: 'rate_limit_exceeded' } };
+const GATEWAY_429_HEADERS = { 'retry-after': '37', 'x-ratelimit-limit': '2', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '37' };
 
 // behaviour for the capped key: 'limits' (2 calls answer, the 3rd is 429), 'never' (it never limits), 'forbidden' (403 model not allowed), 'down' (no answer), 'unauthorized' (401)
 async function startFakeLlm({ behaviour = 'limits', normal = 'ok' } = {}) {
@@ -40,7 +44,10 @@ async function startFakeLlm({ behaviour = 'limits', normal = 'ok' } = {}) {
         if (behaviour === 'empty-429') { res.writeHead(429); res.end(); return; }
         if (behaviour === 'empty-200') return json(200, { id: 'm', content: [] });
         if (behaviour === 'html-200') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html>login</html>'); return; }
-        if (behaviour === 'limits' && limitedCalls > 2) return json(429, { error: 'tokens_rate_limit_exceeded', message: 'rate limit reached' }, { 'retry-after': '37' });
+        if (behaviour === 'relayed-429') return json(429, GATEWAY_429, { ...GATEWAY_429_HEADERS, 'anthropic-ratelimit-requests-remaining': '0' });
+        if (behaviour === 'no-gateway-headers-429') return json(429, GATEWAY_429, { 'retry-after': '5' });
+        if (behaviour === 'quota-left-429') return json(429, GATEWAY_429, { ...GATEWAY_429_HEADERS, 'x-ratelimit-remaining': '1' });
+        if (behaviour === 'limits' && limitedCalls > 2) return json(429, GATEWAY_429, GATEWAY_429_HEADERS);
         return answer();
       }
       if (key === KEY) { if (normal === 'limited') return json(429, { error: 'tokens_rate_limit_exceeded' }, { 'retry-after': '9' }); if (normal === 'unauthorized') return json(401, { error: 'invalid virtual key' }); return answer(); }
@@ -112,8 +119,8 @@ test('MA3 Real: a short loop on the capped key shows calls answered, then the ga
     assert.deepEqual(calls.map((h) => h.verdict), ['ok', 'ok', 'deny'], JSON.stringify(kinds(r)));
     assert.equal(llm.seen.length, 3, 'no runaway: the loop stops at the first refusal'); assert.ok(llm.seen.every((s) => s.key === KEY_LIMITED), 'only the capped key is used');
     const refused = calls[2];
-    assert.equal(refused.source, 'real'); assert.match(refused.decision_reason, /HTTP 429.*tokens_rate_limit_exceeded/); assert.match(refused.note, /retry.after 37/i);
-    assert.equal(refused.response.status, 429); assert.match(refused.response.body.error, /HTTP 429.*tokens_rate_limit_exceeded/);   // the shape the recorder keeps
+    assert.equal(refused.source, 'real'); assert.match(refused.decision_reason, /HTTP 429, rate_limit_exceeded$/); assert.match(refused.note, /retry.after 37/i);
+    assert.equal(refused.response.status, 429); assert.match(refused.response.body.error, /HTTP 429, rate_limit_exceeded$/);   // the shape the recorder keeps
     assert.ok(calls.indexOf(refused) > 0 && calls[0].n < refused.n, 'allowed before refused');
     assert.doesNotMatch(JSON.stringify(r), new RegExp(`${KEY}|${KEY_LIMITED}`));
   });
@@ -162,7 +169,7 @@ test('the Real run receipt has rows for the LLM hops: an allowed answer, a refus
 });
 
 // ---- the review of 2026-12-01: only the gateway's own 429 is a refusal ----
-for (const [behaviour, why] of [['provider-429', "the upstream provider's rate_limit_error relayed through the gateway"], ['html-429', 'a proxy or ingress 429 with an HTML body'], ['empty-429', 'a bare 429 with no body']]) {
+for (const [behaviour, why] of [['provider-429', "the upstream provider's rate_limit_error relayed through the gateway"], ['html-429', 'a proxy or ingress 429 with an HTML body'], ['empty-429', 'a bare 429 with no body'], ['relayed-429', 'a 429 that carries the provider\'s own rate-limit headers'], ['no-gateway-headers-429', 'the same body without the gateway\'s rate-limit headers'], ['quota-left-429', 'a 429 while the gateway says calls are left']]) {
   test(`MA3 Real: ${why} is not the gateway refusing the key's limit: skipped with the reason, never a deny`, async () => {
     await withLlm(async (url) => {
       const calls = (await go(url, 'MA3')).hops.filter((h) => h.kind === 'llm-call');

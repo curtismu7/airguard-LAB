@@ -1,8 +1,8 @@
 # Owner checklist: two Privilege LLM keys for MA2 and MA3 in Real
 
 Real MA2 ("the copilot picks a brain") and Real MA3 ("the CFO sleeps at night") call the Privilege AI gateway's LLM route with a virtual key. MA2 uses a normal key and shows
-an `llm-plan` hop. MA3 uses a second key whose limit is deliberately low, sends a short loop, and shows the gateway's own refusal (`429 tokens_rate_limit_exceeded`, with a
-`retry-after` header). This is console work: agents do not create keys, enter a provider key or copy a key value (spec: `docs/specs/2026-12-01-real-refusals.md`).
+an `llm-plan` hop. MA3 uses a second key whose limit is deliberately low, sends a short loop, and shows the gateway's own refusal (`429 rate_limit_exceeded`, with
+`retry-after` and `x-ratelimit-remaining: 0` headers). This is console work: agents do not create keys, enter a provider key or copy a key value (spec: `docs/specs/2026-12-01-real-refusals.md`).
 
 **Nothing here touches a shared policy or another lab's key.** Do not raise or exhaust the limits on the A2A lab's keys; the MA3 limit lives on its own key.
 
@@ -59,7 +59,7 @@ Wait about **4 minutes** before testing: policy and app changes take that long t
 
 ## Check it (read-only for the lab; one cheap call each)
 Tell the agent when the values are in. It runs a rehearsal that makes one normal call and a short loop on the capped key, and pastes the claims table. Expected: MA2 shows an
-`llm-plan` hop and an allowed call; MA3 shows its first call allowed and then a refusal from the gateway (`429`, `tokens_rate_limit_exceeded`).
+`llm-plan` hop and an allowed call; MA3 shows two calls allowed (the limit is 2 a minute) and then a refusal from the gateway (`429`, `rate_limit_exceeded`).
 
 ## Running it twice in a row
 The capped key's limit is per minute. If a rehearsal or a take has just run MA3, the next MA3 run in the same minute starts already limited: the first call is refused and the loop shows no answered call, which does not meet the caption ("answered, then refused"). Wait about a minute between MA3 runs.

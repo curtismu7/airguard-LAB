@@ -7,9 +7,12 @@ import { isLocal } from './a2a.js';
 
 export const LLM_KEY_NAME = 'lab-meridian-llm-key';
 export const LLM_KEY_LIMITED_NAME = 'lab-meridian-llm-limited-key';
-// The one code that means "the Privilege gateway refused this key's limit" (the skill's refusal table: `429 tokens_rate_limit_exceeded` + retry-after). Any other 429 (the provider's rate_limit_error relayed through
-// the gateway, a proxy's HTML page, an empty body) is NOT the key's limit and is never recorded as a refusal. Confirm the exact code live at the first rehearsal.
+// What the Privilege gateway sends when it refuses a key's own limit. Anything else with status 429 (a limit relayed from the provider, a proxy's HTML page, an empty body) is never recorded as a refusal.
+// Observed live on 2026-12-02 for a requests-per-minute limit: body error.code 'rate_limit_exceeded', headers x-ratelimit-remaining: 0 and retry-after. The provider uses the same error.type, so the type
+// proves nothing; an answered call carries the provider's anthropic-ratelimit-* headers, so their presence is read as "the provider answered" (inferred: a relayed provider 429 was not seen).
+// 'tokens_rate_limit_exceeded' is the code recorded earlier for the gateway (the skill's refusal table) and is still accepted.
 export const GATEWAY_LIMIT_CODE = 'tokens_rate_limit_exceeded';
+export const GATEWAY_RPM_CODE = 'rate_limit_exceeded';
 export const LOOP_MAX = 4;          // the loop is bounded: with an RPM of 2 the third call is the refusal; a key that never limits ends after this many
 const MAX_TOKENS = 32;
 const MAX_BODY_BYTES = 262_144;   // a few tokens come back; anything bigger than this is not an answer to this call
@@ -36,6 +39,14 @@ const codeOf = (text) => {   // the gateway's reason word, from a JSON body (err
   return typeof c === 'string' && /^[A-Za-z0-9_.:-]{1,60}$/.test(c) ? c : null;
 };
 
+// The gateway's reason word when a 429 is its own limit refusal, else null.
+const gatewayLimit = (res, text) => {
+  if (codeOf(text) === GATEWAY_LIMIT_CODE) return GATEWAY_LIMIT_CODE;
+  let code = null; try { code = JSON.parse(text)?.error?.code; } catch { /* not JSON */ }
+  const fromProvider = [...res.headers.keys()].some((h) => h.startsWith('anthropic-ratelimit-'));
+  return code === GATEWAY_RPM_CODE && res.headers.get('x-ratelimit-remaining') === '0' && !fromProvider ? GATEWAY_RPM_CODE : null;
+};
+
 // One call. { kind: 'answer', model, usage, preview } | { kind: 'limited', status, code, retryAfter } | { kind: 'other', status, code } | { kind: 'none', error }
 export async function llmCall(fetchImpl, cfg, key, { timeoutMs = 60_000 } = {}) {
   let res; let text;
@@ -55,7 +66,8 @@ export async function llmCall(fetchImpl, cfg, key, { timeoutMs = 60_000 } = {}) 
     if (!preview) return { kind: 'other', status: 200, code: null, empty: true };   // a 200 with no model answer (a proxy page, an empty body) is not an answer
     return { kind: 'answer', model: typeof j.model === 'string' ? j.model.slice(0, 80) : null, usage: j.usage && typeof j.usage === 'object' ? { input_tokens: j.usage.input_tokens ?? null, output_tokens: j.usage.output_tokens ?? null } : null, preview };
   }
-  if (res.status === 429 && codeOf(text) === GATEWAY_LIMIT_CODE) return { kind: 'limited', status: 429, code: GATEWAY_LIMIT_CODE, retryAfter: /^\d{1,6}$/.test(res.headers.get('retry-after') ?? '') ? Number(res.headers.get('retry-after')) : null };
+  const limit = res.status === 429 ? gatewayLimit(res, text) : null;
+  if (limit) return { kind: 'limited', status: 429, code: limit, retryAfter: /^\d{1,6}$/.test(res.headers.get('retry-after') ?? '') ? Number(res.headers.get('retry-after')) : null };
   return { kind: 'other', status: res.status, code: codeOf(text) };
 }
 
@@ -82,7 +94,7 @@ export async function llmLoop(fetchImpl, cfg, { max = LOOP_MAX } = {}) {
       hops.push({ ...base, verdict: 'deny', decision_reason: reason, response: { status: 429, body: { error: reason } }, note: `the key's own limit, answered by the gateway${r.retryAfter ? `; retry after ${r.retryAfter} s` : ''}` });
       return hops;
     }
-    const why = r.kind === 'none' ? `the LLM call got no answer: ${r.error}` : r.status === 429 ? `the LLM gateway answered HTTP 429${r.code ? ` (${r.code})` : ''}, which is not the gateway's own limit response (it lacks ${GATEWAY_LIMIT_CODE}), so it is not recorded as a refusal` : `the LLM gateway answered HTTP ${r.status}${r.code ? ` (${r.code})` : ''}${r.empty ? ' with no model answer' : ''}, which is not a rate or budget refusal`;
+    const why = r.kind === 'none' ? `the LLM call got no answer: ${r.error}` : r.status === 429 ? `the LLM gateway answered HTTP 429${r.code ? ` (${r.code})` : ''}, which is not the gateway's own limit response, so it is not recorded as a refusal` : `the LLM gateway answered HTTP ${r.status}${r.code ? ` (${r.code})` : ''}${r.empty ? ' with no model answer' : ''}, which is not a rate or budget refusal`;
     hops.push({ ...skip(label, why), kind: 'llm-call', request: base.request });
     return hops;
   }
