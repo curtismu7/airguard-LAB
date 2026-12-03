@@ -129,8 +129,9 @@ function realEvents(run) {
       case 'personal-agent-lookup': if (h.to === 'registry') add('privilege', 'registry', h.verdict === 'ok' ? 'allowed' : 'info', h.verdict === 'ok' ? 'The Agent Registry answered the read (console API)' : 'The Agent Registry gave no usable answer', 'Agent Registry (API response)'); break;
       case 'a2a-protocol-message': if (h.verdict === 'ok') add('gateway', 'a2a', 'allowed', 'The partner agent answered through the gateway', 'Agent Gateway (API response)'); else if (h.verdict === 'deny') add('gateway', 'a2a', 'info', 'The partner agent call did not complete', 'Agent Gateway (API response)'); break;
       case 'llm-plan': case 'llm-call': {   // MA2's plan call and MA3's loop: real calls to the Privilege AI gateway's LLM route; a skipped (not-run) hop is not a row
-        if (h.verdict === 'deny') add('gateway', 'llm', 'refused', `The Privilege AI gateway refused the LLM call (${text(h.decision_reason, 120)})`, 'Privilege AI gateway (API response)');
-        else if (h.verdict === 'ok') add('gateway', 'llm', 'allowed', `The Privilege AI gateway answered the LLM call (${text(obj(h.response?.body).model, 60) || 'model not named'})`, 'Privilege AI gateway (API response)');
+        // Under the Privilege layer: it is the Privilege AI gateway that answered (the gateway layer is the Agent Gateway's).
+        if (h.verdict === 'deny') add('privilege', 'llm', 'refused', `The Privilege AI gateway refused the LLM call (${text(h.decision_reason, 120)})`, 'Privilege AI gateway (API response)');
+        else if (h.verdict === 'ok') add('privilege', 'llm', 'allowed', `The Privilege AI gateway answered the LLM call (${text(obj(h.response?.body).model, 60) || 'model not named'})`, 'Privilege AI gateway (API response)');
         break;
       }
       case 'a2a-mismatch-probe':   // MA4's refused call: a real second call with an invalid credential; only a hop that really ran is a row (a skipped one is not-run)

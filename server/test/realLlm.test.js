@@ -261,3 +261,15 @@ test('llmCall: an oversized answer is not read whole and is not an answer', asyn
   const bigBody = async () => new Response(JSON.stringify({ model: 'm', content: [{ type: 'text', text: 'y'.repeat(500_000) }] }), { status: 200, headers: { 'content-type': 'application/json' } });
   assert.notEqual((await llmCall(bigBody, cfg, KEY)).kind, 'answer', 'a body past the cap is cut, cannot parse, and is not an answer');
 });
+
+test('Real LLM steps claim only what happened: the plan call does not "propose the tool", and both log under the Privilege layer', async () => {
+  await withLlm(async (url) => {
+    const r = await go(url, 'MA2');
+    const plan = r.hops.find((h) => h.kind === 'llm-plan');
+    assert.doesNotMatch(`${plan.label} ${plan.note} ${plan.title} ${plan.fact}`, /propos/i);
+    assert.match(plan.note, /fixed by the lab/);
+    const row = r.runObservability.rows.find((x) => /LLM call/.test(x.message));
+    assert.equal(row.layer, 'privilege');
+  });
+});
+
