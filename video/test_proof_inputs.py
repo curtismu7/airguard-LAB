@@ -27,6 +27,15 @@ class Hops(unittest.TestCase):
     def test_an_obligation_decides_nothing_yet(self):
         self.assertIsNone(proof_hops({"MA6": [hop(1, "authorize-decision", "obligation")]})[0]["decision"])
 
+class RealCallDecisions(unittest.TestCase):
+    """A Real take's counters count the same hops its claim check counts (claims._is_decision): MA3's LLM calls and MA4's A2A answers are decisions too."""
+    def test_real_llm_calls_are_counted_and_a_skipped_one_is_not(self):
+        hops = [{"n": 1, "kind": "sign-in", "verdict": "ok", "source": "real"}, {"n": 2, "kind": "llm-call", "verdict": "ok", "source": "real"}, {"n": 3, "kind": "llm-call", "verdict": "ok", "source": "real"},
+                {"n": 4, "kind": "llm-call", "verdict": "deny", "source": "real"}, {"n": 5, "kind": "llm-call", "verdict": "skip", "source": "not-run"}]
+        self.assertEqual([h["decision"] for h in proof_hops({"MA3": hops}, real=True)], [None, "allowed", "allowed", "refused", None])
+    def test_a_mock_hop_of_a_real_only_kind_is_not_a_decision(self):
+        self.assertEqual(proof_hops({"MA4": [{"n": 1, "kind": "a2a-mismatch-probe", "verdict": "deny", "source": "mock"}]})[0]["decision"], None)
+
 class Compare(unittest.TestCase):
     def test_sides_are_copied_from_the_hops(self):
         l, r = compare_sides({"MA1": MA1, "MA3": MA3}, "MA1:gateway-check", "MA3:gateway-check")

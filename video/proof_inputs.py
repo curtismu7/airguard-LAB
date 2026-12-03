@@ -9,8 +9,8 @@ resolves ids and reshapes records.
 Decision points in this lab: the Authorize decision and the gateway check. Their verdict ok = allowed, deny = refused, anything else (an obligation: a hold) decides nothing yet.
 """
 import re
+from claims import _is_decision
 
-DECISION_KINDS = ("authorize-decision", "gateway-check")
 VERSIONED = re.compile(r"(\b\d{4}-\d{2}-\d{2}\b|\bv?\d+\.\d+(?:\.\d+)?\b|\bRFC\s?\d{3,5}\b|\bdraft-[a-z0-9-]+-\d{2}\b)", re.I)   # the same test as proof.js VERSIONED
 
 def _d(v): return v if isinstance(v, dict) else {}
@@ -41,7 +41,7 @@ def proof_hops(by_scene, real=False):
         for h in hops or []:
             ran = _ran(h)
             decision = None
-            if ran and h.get("kind") in DECISION_KINDS: decision = "allowed" if h.get("verdict") == "ok" else "refused" if h.get("verdict") == "deny" else None
+            if ran and _is_decision(h): decision = "allowed" if h.get("verdict") == "ok" else "refused" if h.get("verdict") == "deny" else None
             hop = {"id": f'{scene}:{h.get("kind")}:{h.get("n")}', "ran": ran, "decision": decision}
             if not ran: hop["origin"] = "not-logged"
             elif not real: hop["origin"] = "simulated" if h.get("source") == "mock" else None

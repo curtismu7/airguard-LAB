@@ -22,9 +22,16 @@ export const ACTORS = {
   database: { label: "Database", initials: "DB", lane: "database", role: "The back end's own data store. Only the API talks to it.", sees: "the API's queries", never: "any token" },
 };
 
-export function actorOf(id) {
+// What an actor is called when the step it takes part in really ran: the table above describes the Mock actors, and a Real run must not read as mock.
+const REAL = {
+  idp: { label: "Identity provider", role: "The identity provider. It signs the customer in, records consent and issues and exchanges tokens." },
+  llm: { role: "The agent's model, called for real through the gateway. It proposes; the policy decides." },
+};
+export const ranReal = (hops, id) => (hops || []).some((h) => h.source === "real" && (h.from === id || h.to === id));
+
+export function actorOf(id, real = false) {
   const a = Object.hasOwn(ACTORS, id) ? ACTORS[id] : null;
-  if (a) return { id, ...a };
+  if (a) return { id, ...a, ...(real && Object.hasOwn(REAL, id) ? REAL[id] : null) };
   const label = String(id || "?");
   return { id: label, label, initials: label.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?", lane: "neutral", role: "An actor this lab does not describe.", sees: "not described", never: "not described" };
 }

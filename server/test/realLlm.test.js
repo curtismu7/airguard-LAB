@@ -1,6 +1,7 @@
 // MA2 and MA3 in Real (owner, 2026-12-01): a real call to the Privilege AI gateway's LLM route with a virtual key. MA2 (a normal key) shows an llm-plan hop; MA3 (a dedicated
 // key with a deliberately low limit) sends a short loop and shows the gateway's OWN refusal (429, rate_limit_exceeded, retry-after). Against fakes only: the fake PingOne
 // and Agent Gateway of real.test.js, and a fake LLM gateway that answers the way the Privilege gateway does. A refusal hop exists only when a real 429 came back.
+import { findCredentials } from '../src/credentials.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -118,6 +119,8 @@ test('MA3 Real: a short loop on the capped key shows calls answered, then the ga
     const r = await go(url, 'MA3');
     const calls = r.hops.filter((h) => h.kind === 'llm-call');
     assert.deepEqual(calls.map((h) => h.verdict), ['ok', 'ok', 'deny'], JSON.stringify(kinds(r)));
+    const signIn = r.hops.find((h) => h.kind === 'sign-in');
+    assert.deepEqual(findCredentials(signIn.note), [], 'the lab\'s own sentence must not trip the password detector (it showed as [masked:password-is] in a take)'); assert.doesNotMatch(signIn.note, /\[masked:/);
     assert.equal(llm.seen.length, 3, 'no runaway: the loop stops at the first refusal'); assert.ok(llm.seen.every((s) => s.key === KEY_LIMITED), 'only the capped key is used');
     const refused = calls[2];
     assert.equal(refused.source, 'real'); assert.match(refused.decision_reason, /HTTP 429, rate_limit_exceeded$/); assert.match(refused.note, /retry.after 37/i);

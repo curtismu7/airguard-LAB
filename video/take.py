@@ -158,6 +158,7 @@ def main():
             const S = window.__cmScale || 1; const st = document.createElement('style'); st.id = 'cm-take-style';
             st.textContent = `.story-bub{width:${Math.round(360 * S)}px !important;font:${Math.round(15 * S)}px/1.35 system-ui,sans-serif !important;padding:${Math.round(11 * S)}px ${Math.round(15 * S)}px ${Math.round(11 * S)}px ${Math.round(52 * S)}px !important}
               .story-bub .n{width:${Math.round(28 * S)}px;height:${Math.round(28 * S)}px;font:700 ${Math.round(15 * S)}px/${Math.round(28 * S)}px system-ui !important}
+              .story-bub h3{padding-right:${Math.round(52 * S)}px !important}   /* the "2 of 3" counter sits top right: a long title ran under it (shared overlay) */
               .story-bub ul{margin:${Math.round(6 * S)}px 0 0 !important} .story-bub li{font-size:${Math.round(13 * S)}px !important}`
               + (window.__rail ? `.cm-pill{bottom:${Math.round(92 * S)}px !important}` : '');   // the chapter rail sits along the bottom: the SAMPLE pill rides above it
             document.documentElement.appendChild(st);
