@@ -10,7 +10,8 @@ export const LLM_KEY_LIMITED_NAME = 'lab-meridian-llm-limited-key';
 // What the Privilege gateway sends when it refuses a key's own limit. Anything else with status 429 (a limit relayed from the provider, a proxy's HTML page, an empty body) is never recorded as a refusal.
 // Observed live on 2026-12-02 for a requests-per-minute limit: body error.code 'rate_limit_exceeded', headers x-ratelimit-remaining: 0 and retry-after. The provider uses the same error.type, so the type
 // proves nothing; an answered call carries the provider's anthropic-ratelimit-* headers, so their presence is read as "the provider answered" (inferred: a relayed provider 429 was not seen).
-// 'tokens_rate_limit_exceeded' is the code recorded earlier for the gateway (the skill's refusal table) and is still accepted.
+// 'tokens_rate_limit_exceeded' is the code recorded earlier for the gateway (the skill's refusal table) and is still accepted in that earlier shape. A token or budget limit in the newer shape has not
+// been seen and is not claimed. The provider check knows Anthropic's headers only: a different upstream behind this key (a fallback target) would need its own check.
 export const GATEWAY_LIMIT_CODE = 'tokens_rate_limit_exceeded';
 export const GATEWAY_RPM_CODE = 'rate_limit_exceeded';
 export const LOOP_MAX = 4;          // the loop is bounded: with an RPM of 2 the third call is the refusal; a key that never limits ends after this many

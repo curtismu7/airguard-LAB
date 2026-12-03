@@ -18,7 +18,7 @@ const KEY = 'test-normal-key-1111';
 const KEY_LIMITED = 'test-limited-key-2222';
 const MODEL = 'test-model-x';
 
-// The gateway's own limit reply as observed live on 2026-12-02 (headers and body). A relayed provider reply carries anthropic-ratelimit-* headers.
+// The gateway's own limit reply as observed live on 2026-12-02 (headers and body). A relayed provider reply is assumed to carry anthropic-ratelimit-* headers (none has been seen).
 const GATEWAY_429 = { error: { message: 'rate limit exceeded', type: 'rate_limit_error', code: 'rate_limit_exceeded' } };
 const GATEWAY_429_HEADERS = { 'retry-after': '37', 'x-ratelimit-limit': '2', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '37' };
 
@@ -44,6 +44,7 @@ async function startFakeLlm({ behaviour = 'limits', normal = 'ok' } = {}) {
         if (behaviour === 'empty-429') { res.writeHead(429); res.end(); return; }
         if (behaviour === 'empty-200') return json(200, { id: 'm', content: [] });
         if (behaviour === 'html-200') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html>login</html>'); return; }
+        if (behaviour === 'no-code-429') return json(429, { type: 'error', error: { type: 'rate_limit_error', message: 'upstream' } }, GATEWAY_429_HEADERS);
         if (behaviour === 'relayed-429') return json(429, GATEWAY_429, { ...GATEWAY_429_HEADERS, 'anthropic-ratelimit-requests-remaining': '0' });
         if (behaviour === 'no-gateway-headers-429') return json(429, GATEWAY_429, { 'retry-after': '5' });
         if (behaviour === 'quota-left-429') return json(429, GATEWAY_429, { ...GATEWAY_429_HEADERS, 'x-ratelimit-remaining': '1' });
@@ -169,7 +170,7 @@ test('the Real run receipt has rows for the LLM hops: an allowed answer, a refus
 });
 
 // ---- the review of 2026-12-01: only the gateway's own 429 is a refusal ----
-for (const [behaviour, why] of [['provider-429', "the upstream provider's rate_limit_error relayed through the gateway"], ['html-429', 'a proxy or ingress 429 with an HTML body'], ['empty-429', 'a bare 429 with no body'], ['relayed-429', 'a 429 that carries the provider\'s own rate-limit headers'], ['no-gateway-headers-429', 'the same body without the gateway\'s rate-limit headers'], ['quota-left-429', 'a 429 while the gateway says calls are left']]) {
+for (const [behaviour, why] of [['provider-429', "the upstream provider's rate_limit_error relayed through the gateway"], ['html-429', 'a proxy or ingress 429 with an HTML body'], ['empty-429', 'a bare 429 with no body'], ['relayed-429', 'a 429 that carries the provider\'s own rate-limit headers'], ['no-gateway-headers-429', 'the same body without the gateway\'s rate-limit headers'], ['quota-left-429', 'a 429 while the gateway says calls are left'], ['no-code-429', 'a 429 with the gateway\'s headers but no limit code in the body']]) {
   test(`MA3 Real: ${why} is not the gateway refusing the key's limit: skipped with the reason, never a deny`, async () => {
     await withLlm(async (url) => {
       const calls = (await go(url, 'MA3')).hops.filter((h) => h.kind === 'llm-call');
@@ -198,6 +199,14 @@ test('MA3 Real: when the loop did not complete, the agent-reply hop is not-run (
     const reply = r.hops.find((h) => h.kind === 'agent-reply');
     assert.equal(reply.verdict, 'skip'); assert.equal(reply.source, 'not-run');
   }, { behaviour: 'forbidden' });
+});
+
+test('llmCall: the limit reply counts only with status 429; the earlier token-limit code is still read', async () => {
+  const cfg = { url: 'http://127.0.0.1:9', model: MODEL };
+  const reply = (status, body, headers = {}) => llmCall(async () => new Response(JSON.stringify(body), { status, headers }), cfg, KEY);
+  assert.equal((await reply(429, GATEWAY_429, GATEWAY_429_HEADERS)).kind, 'limited');
+  assert.equal((await reply(503, GATEWAY_429, GATEWAY_429_HEADERS)).kind, 'other');
+  assert.deepEqual((await reply(429, { error: 'tokens_rate_limit_exceeded' })), { kind: 'limited', status: 429, code: 'tokens_rate_limit_exceeded', retryAfter: null });
 });
 
 test('llmCall: a fetch error that echoes the key never puts the key in the result', async () => {
