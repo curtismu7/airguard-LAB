@@ -7,11 +7,15 @@ import os from 'node:os';
 import path from 'node:path';
 import https from 'node:https';
 import { execFileSync } from 'node:child_process';
+import { installNetguard } from '../src/netguard.js';
 import { createReal, realConfig } from '../src/real.js';
 import { post, run, withServer } from './helpers.js';
 import { DEMO_PASSWORD, SCOPE, AGENT_SCOPE, fullSettingsFor, startFakePingOne } from './fakePingone.js';
 import { startFakeGateway } from './fakeGateway.js';
 
+// The registry client uses https directly, so the fetch stub below cannot see it: the netguard blocks every non-loopback socket in this process.
+const guard = installNetguard();
+assert.ok(guard);
 const TENANT = '11111111-2222-3333-4444-555555555555';
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const loopbackOnly = (ciba) => async (url, init) => {
@@ -73,6 +77,35 @@ test('MA6 Real: a denied approval is a failed poll and no call', async () => {
     assert.ok(!r.hops.some((h) => h.kind === 'tool-dispatched' && h.verdict === 'ok'));
   }, approval(() => ({ authorize: accepted, poll: () => json(400, { error: 'access_denied' }) })));
 });
+
+test('MA6 Real: the request shown is the request sent', async () => {
+  let sent = null;
+  await withReal(async (go) => {
+    const r = await go('MA6');
+    assert.equal(r.hops.find((h) => h.kind === 'ciba-authorize').request.binding_message, 'APPROVE');
+  }, { gateway: 'hold', env: CIBA_ENV, ciba: () => ({ authorize: () => { sent = true; return accepted(); }, poll: () => json(400, { error: 'access_denied' }) }) });
+  assert.ok(sent);
+});
+
+for (const [behaviour, why] of [['tool-error', 'the approved call answered with a tool error'], ['hold', 'the gateway held the approved call again']]) {
+  test(`MA6 Real: ${why}: the approval arrived, no call is shown as run, and it is not a permit`, async () => {
+    await withReal(async (go) => {
+      const r = await go('MA6');
+      assert.ok(cibaSteps(r).includes('ciba-poll:ok'));
+      assert.ok(!r.hops.some((h) => h.kind === 'tool-dispatched' && h.verdict === 'ok'), r.hops.map((h) => `${h.kind}:${h.verdict}`).join(' '));
+      assert.notEqual(r.outcome, 'REAL_PERMIT');
+    }, approval((gw) => ({ authorize: accepted, poll: () => { gw.state.behaviour = behaviour; return json(200, { access_token: 'fake-ciba-token' }); } })));
+  });
+}
+
+for (const [name, answer] of [['an empty object', () => json(200, {})], ['a sign-in page', () => new Response('<html>sign in</html>', { status: 200 })]]) {
+  test(`MA6 Real: a 200 poll answer that is ${name} is not an approval`, async () => {
+    await withReal(async (go) => {
+      const r = await go('MA6');
+      assert.deepEqual(cibaSteps(r), ['ciba-authorize:ok', 'ciba-poll:held', 'ciba-poll:deny']);
+    }, approval(() => ({ authorize: accepted, poll: answer })));
+  });
+}
 
 // ---- MA5 ----
 function selfSigned() {

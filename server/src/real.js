@@ -184,7 +184,8 @@ async function cibaPoll({ envId, clientId, clientSecret, authReqId, fetchImpl, t
     signal: AbortSignal.timeout(timeoutMs),
   });
   const j = await r.json().catch(() => ({}));
-  return { ok: r.ok, error: r.ok ? null : (j.error ?? `HTTP ${r.status}`), tokens: r.ok ? j : null };
+  const token = r.ok && typeof j.access_token === 'string' && j.access_token !== '';   // a 2xx with no token (an empty body, a sign-in page) is not an approval
+  return { ok: token, error: token ? null : r.ok ? `HTTP ${r.status} with no access_token` : (j.error ?? `HTTP ${r.status}`), tokens: token ? j : null };
 }
 
 // The vendored hop catalog (shared hop-detail, edit the shared copy first) describes llm-plan as "a scripted intent match (mock)", which is true for the Mock engine and false for a
@@ -659,7 +660,7 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           const init = await cibaBcAuthorize({ envId, clientId: cibaId, clientSecret: cibaSec, loginHint: approver, bindingMessage: 'APPROVE', fetchImpl, timeoutMs });
           authReqId = init.authReqId;
           push({ kind: 'ciba-authorize', label: 'CIBA backchannel: bc-authorize to PingOne', from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(),
-            request: { url: `https://auth.pingone.com/${envId}/as/bc-authorize`, login_hint: approver, binding_message: 'APPROVE $4,120 refund' } });
+            request: { url: `https://auth.pingone.com/${envId}/as/bc-authorize`, login_hint: approver, binding_message: 'APPROVE' } });
           push({ kind: 'ciba-poll', label: `CIBA poll: waiting for the approval on the registered authenticator (interval ${init.interval}s)`, from: 'bff', to: 'idp', verdict: 'held', traceparent: tp(),
             request: { grant_type: 'urn:openid:params:grant-type:ciba', auth_req_id: `${init.authReqId.slice(0, 8)}…` } });
           // Poll for up to 3 minutes; the approval arrives on the authenticator, not in this process.
@@ -682,9 +683,14 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
             const rAudit = parseAuditTrail(retry.headers['x-gw-audit-trail']);
             push({ kind: 'authorize-decision', label: `Authorize decision after approval: ${retry.kind === 'ok' ? 'PERMIT' : retry.kind.toUpperCase()}, read from the gateway's answer`, from: 'gateway', to: 'authorize', verdict: retry.kind === 'ok' ? 'ok' : 'deny', traceparent: retry.traceparent,
               decision: { outcome: rAudit?.decision ?? (retry.kind === 'ok' ? 'PERMIT' : 'DENY'), by: 'the Agent Gateway (REAL)', note: 'the approval was collected over CIBA' } });
+            // The same test as an unapproved call: a permitted call whose tool answered an error, or nothing, did not run it.
+            const rr = retry.kind === 'ok' ? retry.rpc?.result ?? null : null;
+            if (retry.kind === 'ok' && (!rr || rr.isError === true || retry.rpc?.error)) {
+              push({ kind: 'tool-dispatched', label: `MCP tool: tools/call ${tool} (approved)`, from: 'gateway', to: 'mcp', verdict: 'deny', traceparent: retry.traceparent, note: 'The tool answered with an error.' });
+              return { outcome: 'REAL_TOOL_ERROR', reply: { who: 'Agent', text: `The approval arrived, but the tool ${tool} answered with an error.` } };
+            }
             if (retry.kind === 'ok') {
               push({ kind: 'tool-dispatched', label: `MCP tool: tools/call ${tool} (approved)`, from: 'gateway', to: 'mcp', verdict: 'ok', traceparent: retry.traceparent, note: 'The SE MCP server ran the tool after the CIBA approval.' });
-              const rr = retry.rpc?.result ?? null;
               push({ kind: 'agent-reply', label: 'Agent reply: written from the approved tool result', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(), response: { reply: replyText(tool, rr) } });
               return { outcome: 'REAL_PERMIT', reply: { who: 'Agent', text: replyText(tool, rr) } };
             }

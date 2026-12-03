@@ -9,6 +9,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { listKeys, registryHop } from '../src/registry.js';
+import { installNetguard } from '../src/netguard.js';
+
+installNetguard();   // the fallback host (host.docker.internal) must never leave this machine in a test
 
 const TENANT = '11111111-2222-3333-4444-555555555555';
 const SECRET_KEY = 'vk-this-value-must-never-leave-the-module';
