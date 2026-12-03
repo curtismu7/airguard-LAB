@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { actorOf, laneVar, readPref, stepKey, txt, verdictWord, withSkipped, writePref } from "./lanes";
+import { actorOf, laneVar, readPref, stepKey, txt, verdictWord, withSkipped, writePref, readsReal } from "./lanes";
 import "./evidence.css";
 
 // The movie reel: one frame per hop (number, lane, short title, ONE fact, status word), ported from AI-DEMO2's
@@ -72,7 +72,7 @@ export default function MovieReel({ hops = [], selected = null, onSelect }) {
       <ol className="rl" data-density={density} aria-label="Movie reel, click a frame">
         {shown.map((h) => {
           const on = h.n === selected;
-          const lane = actorOf(h.to);
+          const lane = actorOf(h.to, readsReal(h, hops));
           return (
             <li key={h.n}>
               <button type="button" className="rl-f" ref={(el) => { frames.current[h.n] = el; }} style={{ "--lane": laneVar(h.to) }}

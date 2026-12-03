@@ -5,7 +5,7 @@ import { getJson } from "../api";
 const pretty = (n) => String(n).replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 // Diagrams are diagram-studio/1 data loaded BY NAME from the server (rule 17). Nothing is drawn from hand-built nodes here.
-export default function DiagramView({ vertical, resetSignal, lastRun }) {
+export default function DiagramView({ vertical, resetSignal, lastRun, real = false }) {
   const [names, setNames] = useState(["delegation-chain", "gateway-refusals"]);
   const [name, setName] = useState("delegation-chain");
   const [diagram, setDiagram] = useState(null);
@@ -22,7 +22,7 @@ export default function DiagramView({ vertical, resetSignal, lastRun }) {
       <div className="seg" role="group" aria-label="Diagram">
         {names.map((n) => <button key={n} type="button" aria-pressed={name === n} onClick={() => setName(n)} data-testid={`dg-${n}`}>{pretty(n)}</button>)}
       </div>
-      {error ? <p className="field-error" role="alert">Could not load the diagram ({error}).</p> : diagram ? <PatternDiagram key={diagram.name} diagram={diagram} resetSignal={resetSignal} lastRun={lastRun} /> : <p className="muted">Loading the diagram...</p>}
+      {error ? <p className="field-error" role="alert">Could not load the diagram ({error}).</p> : diagram ? <PatternDiagram key={diagram.name} diagram={diagram} resetSignal={resetSignal} lastRun={lastRun} real={real} /> : <p className="muted">Loading the diagram...</p>}
     </div>
   );
 }

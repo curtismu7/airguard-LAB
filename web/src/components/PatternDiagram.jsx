@@ -123,7 +123,10 @@ function StepBar({ stepper, onReset, caption, total }) {
   );
 }
 
-export default function PatternDiagram({ diagram, resetSignal = 0, lastRun = null }) {
+export default function PatternDiagram({ diagram, resetSignal = 0, lastRun: run = null, real = false }) {
+  // These diagrams describe the Mock engine. In Real they say so, and a Real run's hops are never pinned onto the Mock boxes.
+  const realRun = run?.run?.kind === "real";
+  const lastRun = realRun ? null : run;
   const initial = useMemo(() => Object.fromEntries(diagram.nodes.map((n) => [n.id, { x: n.x, y: n.y }])), [diagram]);
   const [positions, setPositions] = useState(initial);
   const stepper = useDiagramStepper(diagram.steps.length);
@@ -149,6 +152,7 @@ export default function PatternDiagram({ diagram, resetSignal = 0, lastRun = nul
   return (
     <section className="diagram" aria-label={diagram.title}>
       <h2 className="panel__title">{diagram.title}</h2>
+      {(real || realRun) && <p className="muted" data-testid="diagram-mock-only"><strong>This diagram shows the Mock engine's pattern, not your Real run.</strong> For what really happened, use the Sequence or Movie reel view of the run.</p>}
       <p className="lede">{diagram.intro}</p>
       <StepBar stepper={stepper} onReset={reset} caption={step ? step.label : ""} total={diagram.steps.length} />
       {step && (

@@ -27,6 +27,33 @@ class Hops(unittest.TestCase):
     def test_an_obligation_decides_nothing_yet(self):
         self.assertIsNone(proof_hops({"MA6": [hop(1, "authorize-decision", "obligation")]})[0]["decision"])
 
+class RealCallDecisions(unittest.TestCase):
+    """A Real take's counters count the same hops its claim check counts (claims._is_decision): MA3's LLM calls and MA4's A2A answers are decisions too."""
+    def test_real_llm_calls_are_counted_and_a_skipped_one_is_not(self):
+        hops = [{"n": 1, "kind": "sign-in", "verdict": "ok", "source": "real"}, {"n": 2, "kind": "llm-call", "verdict": "ok", "source": "real"}, {"n": 3, "kind": "llm-call", "verdict": "ok", "source": "real"},
+                {"n": 4, "kind": "llm-call", "verdict": "deny", "source": "real"}, {"n": 5, "kind": "llm-call", "verdict": "skip", "source": "not-run"}]
+        self.assertEqual([h["decision"] for h in proof_hops({"MA3": hops}, real=True)], [None, "allowed", "allowed", "refused", None])
+    def test_a_real_a2a_answer_and_a_real_refused_call_are_counted_and_a_failed_call_is_not(self):
+        hops = [{"n": 1, "kind": "a2a-protocol-message", "verdict": "ok", "source": "real"}, {"n": 2, "kind": "a2a-mismatch-probe", "verdict": "deny", "source": "real"},
+                {"n": 3, "kind": "a2a-protocol-message", "verdict": "deny", "source": "real"}]
+        self.assertEqual([h["decision"] for h in proof_hops({"MA4": hops}, real=True)], ["allowed", "refused", None])
+    def test_a_mock_hop_of_a_real_only_kind_is_not_a_decision(self):
+        self.assertEqual(proof_hops({"MA4": [{"n": 1, "kind": "a2a-mismatch-probe", "verdict": "deny", "source": "mock"}]})[0]["decision"], None)
+
+class MockHopsInARealTake(unittest.TestCase):
+    """A Real run can carry Mock hops (a use case that runs Mock in Real mode). In a Real take they are not decisions and back no claim."""
+    MOCKY = [{"n": 1, "kind": "authorize-decision", "verdict": "ok", "source": "mock"}, {"n": 2, "kind": "gateway-check", "verdict": "deny", "source": "mock", "why": "limit"}]
+    def test_a_real_take_does_not_count_them_and_a_mock_take_still_does(self):
+        self.assertEqual([h["decision"] for h in proof_hops({"MA7": self.MOCKY}, real=True)], [None, None])
+        self.assertEqual([(h["ran"], h["origin"]) for h in proof_hops({"MA7": self.MOCKY}, real=True)], [(False, "not-logged"), (False, "not-logged")])   # nor as hops that ran
+        self.assertEqual([h["decision"] for h in proof_hops({"MA7": self.MOCKY})], ["allowed", "refused"])
+    def test_a_mock_refusal_or_hold_or_required_hop_backs_no_claim(self):
+        import claims
+        for scene, hops in (("MA7", self.MOCKY), ("MA1", [self.MOCKY[0]]), ("MA6", [{"n": 1, "kind": "ciba-authorize", "verdict": "ok", "source": "mock"}]),
+                            ("MA10", [{"n": 1, "kind": "gateway-check", "verdict": "ok", "source": "real"}, {"n": 2, "kind": "credential-swap", "verdict": "ok", "source": "mock"}])):
+            self.assertFalse(claims.check(scene, hops)[0], scene)
+        self.assertTrue(claims.check("MA1", [{"n": 1, "kind": "gateway-check", "verdict": "ok", "source": "real"}])[0])
+
 class Compare(unittest.TestCase):
     def test_sides_are_copied_from_the_hops(self):
         l, r = compare_sides({"MA1": MA1, "MA3": MA3}, "MA1:gateway-check", "MA3:gateway-check")

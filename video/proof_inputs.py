@@ -6,11 +6,11 @@ resolves ids and reshapes records.
   proof_hops(by_scene)                  [{id, ran, decision, origin}] for proofCounts, over the scenes recorded so far
   compare_sides(by_scene, left, right)  (left_side, right_side) for a compare slide; an id is "<scene>:<hop kind>" (for example "MA1:gateway-check"); a side not found is None
   basis_for_hop(hop)                    the basis chip a hop's caption wears: spec (its first versioned citation, from the hop's own record) else simulated (this lab's runs are mock)
-Decision points in this lab: the Authorize decision and the gateway check. Their verdict ok = allowed, deny = refused, anything else (an obligation: a hold) decides nothing yet.
+Decision points are the ones claims._is_decision names (Authorize, the gateway check, and the Real LLM and A2A calls). Their verdict ok = allowed, deny = refused, anything else (an obligation: a hold) decides nothing yet.
 """
 import re
+from claims import _is_decision
 
-DECISION_KINDS = ("authorize-decision", "gateway-check")
 VERSIONED = re.compile(r"(\b\d{4}-\d{2}-\d{2}\b|\bv?\d+\.\d+(?:\.\d+)?\b|\bRFC\s?\d{3,5}\b|\bdraft-[a-z0-9-]+-\d{2}\b)", re.I)   # the same test as proof.js VERSIONED
 
 def _d(v): return v if isinstance(v, dict) else {}
@@ -39,9 +39,9 @@ def proof_hops(by_scene, real=False):
     out = []
     for scene, hops in (by_scene or {}).items():
         for h in hops or []:
-            ran = _ran(h)
+            ran = _ran(h) and (not real or h.get("source") == "real")   # in a Real take a simulated hop did not run
             decision = None
-            if ran and h.get("kind") in DECISION_KINDS: decision = "allowed" if h.get("verdict") == "ok" else "refused" if h.get("verdict") == "deny" else None
+            if ran and _is_decision(h): decision = "allowed" if h.get("verdict") == "ok" else "refused" if h.get("verdict") == "deny" else None
             hop = {"id": f'{scene}:{h.get("kind")}:{h.get("n")}', "ran": ran, "decision": decision}
             if not ran: hop["origin"] = "not-logged"
             elif not real: hop["origin"] = "simulated" if h.get("source") == "mock" else None
