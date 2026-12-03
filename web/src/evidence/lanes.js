@@ -27,7 +27,9 @@ const REAL = {
   idp: { label: "Identity provider", role: "The identity provider. It signs the customer in and issues and exchanges tokens." },
   llm: { role: "The agent's model. Each step shows what was sent to it and whether it was answered.", sees: "what the step's request shows" },
 };
-export const ranReal = (hops, id) => (hops || []).some((h) => h.source === "real" && (h.from === id || h.to === id));
+// A step reads as real when it really ran, or when it is a skipped ("not-run") step of a run that did: a Real run never reads as mock.
+export const readsReal = (hop, hops) => hop.source === "real" || (hop.source === "not-run" && (hops || []).some((h) => h.source === "real"));
+export const ranReal = (hops, id) => (hops || []).some((h) => (h.from === id || h.to === id) && readsReal(h, hops));
 
 export function actorOf(id, real = false) {
   const a = Object.hasOwn(ACTORS, id) ? ACTORS[id] : null;

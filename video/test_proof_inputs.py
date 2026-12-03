@@ -45,6 +45,7 @@ class MockHopsInARealTake(unittest.TestCase):
     MOCKY = [{"n": 1, "kind": "authorize-decision", "verdict": "ok", "source": "mock"}, {"n": 2, "kind": "gateway-check", "verdict": "deny", "source": "mock", "why": "limit"}]
     def test_a_real_take_does_not_count_them_and_a_mock_take_still_does(self):
         self.assertEqual([h["decision"] for h in proof_hops({"MA7": self.MOCKY}, real=True)], [None, None])
+        self.assertEqual([(h["ran"], h["origin"]) for h in proof_hops({"MA7": self.MOCKY}, real=True)], [(False, "not-logged"), (False, "not-logged")])   # nor as hops that ran
         self.assertEqual([h["decision"] for h in proof_hops({"MA7": self.MOCKY})], ["allowed", "refused"])
     def test_a_mock_refusal_or_hold_or_required_hop_backs_no_claim(self):
         import claims

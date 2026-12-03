@@ -36,4 +36,12 @@ describe("actor labels follow the hop's source (a Real run never says mock)", ()
     const m = actorOf("llm", true);
     expect(`${m.role} ${m.sees}`).not.toMatch(/gateway|propose|tools it may call/i);
   });
+  it("a skipped step of a real run does not read as mock; of a mock run it still does", () => {
+    const run = (source) => [hop(source), { ...hop("not-run"), n: 2, from: "bff", verdict: "skip" }];
+    render(<StepDetailPanel hops={run("real")} selected={2} onSelect={() => {}} onClose={() => {}} />);
+    expect(document.body.textContent).not.toMatch(/mock idp/i);
+    cleanup();
+    render(<StepDetailPanel hops={run("mock")} selected={2} onSelect={() => {}} onClose={() => {}} />);
+    expect(document.body.textContent).toMatch(/Mock IdP/);
+  });
 });

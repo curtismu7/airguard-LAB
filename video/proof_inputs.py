@@ -39,9 +39,9 @@ def proof_hops(by_scene, real=False):
     out = []
     for scene, hops in (by_scene or {}).items():
         for h in hops or []:
-            ran = _ran(h)
+            ran = _ran(h) and (not real or h.get("source") == "real")   # in a Real take a simulated hop did not run
             decision = None
-            if ran and (not real or h.get("source") == "real") and _is_decision(h): decision = "allowed" if h.get("verdict") == "ok" else "refused" if h.get("verdict") == "deny" else None
+            if ran and _is_decision(h): decision = "allowed" if h.get("verdict") == "ok" else "refused" if h.get("verdict") == "deny" else None
             hop = {"id": f'{scene}:{h.get("kind")}:{h.get("n")}', "ran": ran, "decision": decision}
             if not ran: hop["origin"] = "not-logged"
             elif not real: hop["origin"] = "simulated" if h.get("source") == "mock" else None
