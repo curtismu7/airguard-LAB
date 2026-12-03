@@ -23,7 +23,7 @@ import { createGatewaySession, gatewayUrlProblem, parseAuditTrail } from './mcpC
 import { NEEDS_ACCOUNTS, toolArgs } from './realGate.js';
 import { cibaConfigured } from './ciba.js';
 import { liveSettingsFor } from './settings.js';
-import { listKeys as listRegistryKeys, registryConfig } from './registry.js';
+import { listKeys as listRegistryKeys, registryConfig, registryHop } from './registry.js';
 import { a2aConfig, refusedCall, sseBlocks } from './a2a.js';
 import { llmConfig, llmCall, llmPlanHop, llmLoop } from './llm.js';
 import { siemConfig, findEvidence, SIEM_INDEX } from './siem.js';
@@ -172,6 +172,7 @@ async function cibaBcAuthorize({ envId, clientId, clientSecret, loginHint, bindi
     err.edge = r.status === 403 && /Credential|SignedHeaders|AWS/i.test(`${j.message ?? ''}`);
     throw err;
   }
+  if (typeof j.auth_req_id !== 'string' || !j.auth_req_id) throw new Error(`bc-authorize answered HTTP ${r.status} with no auth_req_id`);   // a 2xx that accepted nothing
   return { authReqId: j.auth_req_id, expiresIn: j.expires_in ?? 300, interval: j.interval ?? 5 };
 }
 async function cibaPoll({ envId, clientId, clientSecret, authReqId, fetchImpl, timeoutMs }) {
@@ -183,7 +184,8 @@ async function cibaPoll({ envId, clientId, clientSecret, authReqId, fetchImpl, t
     signal: AbortSignal.timeout(timeoutMs),
   });
   const j = await r.json().catch(() => ({}));
-  return { ok: r.ok, error: r.ok ? null : (j.error ?? `HTTP ${r.status}`), tokens: r.ok ? j : null };
+  const token = r.ok && typeof j.access_token === 'string' && j.access_token !== '';   // a 2xx with no token (an empty body, a sign-in page) is not an approval
+  return { ok: token, error: token ? null : r.ok ? `HTTP ${r.status} with no access_token` : (j.error ?? `HTTP ${r.status}`), tokens: token ? j : null };
 }
 
 // The vendored hop catalog (shared hop-detail, edit the shared copy first) describes llm-plan as "a scripted intent match (mock)", which is true for the Mock engine and false for a
@@ -471,19 +473,24 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           outcome = 'REAL_NOT_CONFIGURED'; reply = { who: 'Agent', text: `The Agent Registry read is not configured: ${rcfg.problem}` };
           return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome, reply, gatewayTrace: [] });
         }
-        push({ kind: 'personal-agent-lookup', label: "Agent Registry: reading the owner's registry over the local console API", from: 'bff', to: 'registry', verdict: 'ok', traceparent: tp(),
-          request: { url: `${rcfg.base}/api/${rcfg.tenant}/v1/agentaccesskeys?ObjectMeta.Namespace=default`, note: 'x-procyon-session-id is a correlation id, not a credential; the listener trusts loopback callers' } });
         let keys = null; let regErr = null;
         try { keys = await listRegistryKeys(rcfg); } catch (e) { regErr = e; }
+        // The read's step is written after the console answered: it says ok only when the read worked.
+        push({ kind: 'personal-agent-lookup', label: "Agent Registry: reading the owner's registry over the local console API", from: 'bff', to: 'registry', verdict: regErr ? 'deny' : 'ok', traceparent: tp(),
+          request: { url: `${rcfg.base}/api/${rcfg.tenant}/v1/agentaccesskeys?ObjectMeta.Namespace=default`, note: 'x-procyon-session-id is a correlation id, not a credential; the listener trusts loopback callers' } });
         if (regErr) {
           push({ kind: 'gateway-permit', label: 'Agent Registry: the read was refused', from: 'bff', to: 'registry', verdict: 'deny', traceparent: tp(), note: regErr.message });
           finishNotRun(4, `Not run: the registry read failed (${regErr.message})`);
           outcome = 'REAL_REGISTRY_REFUSED'; reply = { who: 'Agent', text: `The Agent Registry refused the read: ${regErr.message}` };
           return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome, reply, gatewayTrace: [] });
         }
-        const shown = keys.filter((k) => !k.revoked).slice(0, 8);
-        push({ kind: 'gateway-permit', label: `Agent Registry: ${keys.length} agent keys, ${shown.length} shown (revoked hidden)`, from: 'bff', to: 'registry', verdict: 'ok', traceparent: tp(),
-          response: { badges: shown } });
+        const read = registryHop(keys); const shown = read.response.badges;
+        push({ ...read, from: 'bff', to: 'registry', traceparent: tp() });
+        if (read.verdict !== 'ok') {
+          const text = 'The Agent Registry answered, with no agent key to show.';
+          push({ kind: 'agent-reply', label: 'Agent reply: not written, there is no badge', from: 'agent', to: 'page', verdict: 'skip', source: 'not-run', traceparent: tp(), note: text });
+          return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: 'REAL_REGISTRY_EMPTY', reply: { who: 'Agent', text }, gatewayTrace: [] });
+        }
         push({ kind: 'agent-reply', label: 'Agent reply: the badges, from the live registry', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(),
           response: { badges: shown, count: keys.length } });
         const names = shown.map((k) => k.name).filter(Boolean).slice(0, 4).join(', ');
@@ -551,16 +558,9 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
             finishNotRun(0, 'Not run: the delegated token carries no act claim, so the gateway was not called.');
           } else {
             addToken('delegated token (REAL, exchange 2: for the gateway)', delegated, `REAL delegated token: your subject, the agent in the act claim, the gateway audience and scope. Shown raw for teaching.${audNote}`, true);
-            // MA10's point, held in Real (owner, 2026-11-25): the agent never holds a credential. The delegated
-            // token it presents carries no secret; the brokered operator credential, if policy calls for one, is
-            // injected at the gateway edge (JIT, TTL-bounded) and is never visible to this process or the agent.
-            if (uc.id === 'MA10') {
-              push({ kind: 'credential-swap', label: 'Credential broker: the agent presents a delegated token — no secret — and the gateway injects at the edge', from: 'privilege', to: 'mcp', verdict: 'ok', traceparent: tp(),
-                note: 'The agent holds no credential: its token delegates, it does not disclose. The operator credential the tool call needs is brokered by the gateway (JIT, TTL-bounded, never shown to the agent) — the stolen-credential incident class disappears by construction.',
-                request: { headers: { authorization: 'Bearer [the delegated token: no secret in it]' } }, response: { injected: 'at the gateway edge, not visible to the agent or this lab' } });
-            }
+            // MA10 in Real writes no credential-broker step: the agent presents this delegated token, and whether a stored credential is injected downstream is not something this lab can see.
             const seen = [];
-            try { const gw = await gatewayLeg({ token: delegated, vertical, tool, uc, tp, push, notRun, seen, traceId: trace.traceId }); outcome = gw.outcome; reply = gw.reply; } finally { gatewayTrace = realExchanges(seen, { url: config.gatewayUrl, token: delegated }); }
+            try { const gw = await gatewayLeg({ token: delegated, vertical, tool, uc, tp, push, notRun, seen, traceId: trace.traceId, session }); outcome = gw.outcome; reply = gw.reply; } finally { gatewayTrace = realExchanges(seen, { url: config.gatewayUrl, token: delegated }); }
           }
         }
       }
@@ -569,7 +569,7 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
   }
 
   // 4-8: the Agent Gateway as an MCP client, the decision read from its answer, the tool, the API behind it and the reply.
-  async function gatewayLeg({ token, vertical, tool, uc, tp, push, notRun, seen, traceId }) {
+  async function gatewayLeg({ token, vertical, tool, uc, tp, push, notRun, seen, traceId, session }) {
     const gs = createGatewaySession({ url: config.gatewayUrl, token, vertical, nextTraceparent: tp, fetchImpl: gatewayFetch ?? fetchImpl });
     const shownReq = (c, body) => ({ method: 'POST', url: config.gatewayUrl, headers: Object.fromEntries(c.sentHeaders.map((k) => [k, k === 'authorization' ? 'Bearer [the delegated token]' : k === 'traceparent' ? c.traceparent : k === 'x-active-vertical' ? vertical : k === 'x-token-validation' ? 'jwks' : k === 'mcp-session-id' ? short(gs.sessionId()) : k === 'mcp-protocol-version' ? '(from initialize)' : k === 'accept' ? 'application/json, text/event-stream' : 'application/json'])), body });
     const shownRes = (c, body) => ({ status: c.status, headers: Object.fromEntries(Object.entries(c.headers).map(([k, v]) => [k, k === 'mcp-session-id' ? short(v) : v])), body });
@@ -654,13 +654,13 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
         const cibaId = cfg['MA_CIBA_CLIENT_ID'];
         const cibaSec = cfg['MA_CIBA_CLIENT_SECRET'] ?? cfg['MA_CIBA_APP_CREDENTIAL'];
         const approver = cfg.MA_CIBA_LOGIN_HINT || session?.claims?.sub;
-        push({ kind: 'ciba-authorize', label: 'CIBA backchannel: bc-authorize to PingOne', from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(),
-          request: { url: `https://auth.pingone.com/${envId}/as/bc-authorize`, login_hint: approver, binding_message: 'APPROVE $4,120 refund' } });
         let authReqId = null;
         let cibaNote = null;
         try {
           const init = await cibaBcAuthorize({ envId, clientId: cibaId, clientSecret: cibaSec, loginHint: approver, bindingMessage: 'APPROVE', fetchImpl, timeoutMs });
           authReqId = init.authReqId;
+          push({ kind: 'ciba-authorize', label: 'CIBA backchannel: bc-authorize to PingOne', from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(),
+            request: { url: `https://auth.pingone.com/${envId}/as/bc-authorize`, login_hint: approver, binding_message: 'APPROVE' } });
           push({ kind: 'ciba-poll', label: `CIBA poll: waiting for the approval on the registered authenticator (interval ${init.interval}s)`, from: 'bff', to: 'idp', verdict: 'held', traceparent: tp(),
             request: { grant_type: 'urn:openid:params:grant-type:ciba', auth_req_id: `${init.authReqId.slice(0, 8)}…` } });
           // Poll for up to 3 minutes; the approval arrives on the authenticator, not in this process.
@@ -683,9 +683,14 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
             const rAudit = parseAuditTrail(retry.headers['x-gw-audit-trail']);
             push({ kind: 'authorize-decision', label: `Authorize decision after approval: ${retry.kind === 'ok' ? 'PERMIT' : retry.kind.toUpperCase()}, read from the gateway's answer`, from: 'gateway', to: 'authorize', verdict: retry.kind === 'ok' ? 'ok' : 'deny', traceparent: retry.traceparent,
               decision: { outcome: rAudit?.decision ?? (retry.kind === 'ok' ? 'PERMIT' : 'DENY'), by: 'the Agent Gateway (REAL)', note: 'the approval was collected over CIBA' } });
+            // The same test as an unapproved call: a permitted call whose tool answered an error, or nothing, did not run it.
+            const rr = retry.kind === 'ok' ? retry.rpc?.result ?? null : null;
+            if (retry.kind === 'ok' && (!rr || rr.isError === true || retry.rpc?.error)) {
+              push({ kind: 'tool-dispatched', label: `MCP tool: tools/call ${tool} (approved)`, from: 'gateway', to: 'mcp', verdict: 'deny', traceparent: retry.traceparent, note: 'The tool answered with an error.' });
+              return { outcome: 'REAL_TOOL_ERROR', reply: { who: 'Agent', text: `The approval arrived, but the tool ${tool} answered with an error.` } };
+            }
             if (retry.kind === 'ok') {
               push({ kind: 'tool-dispatched', label: `MCP tool: tools/call ${tool} (approved)`, from: 'gateway', to: 'mcp', verdict: 'ok', traceparent: retry.traceparent, note: 'The SE MCP server ran the tool after the CIBA approval.' });
-              const rr = retry.rpc?.result ?? null;
               push({ kind: 'agent-reply', label: 'Agent reply: written from the approved tool result', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(), response: { reply: replyText(tool, rr) } });
               return { outcome: 'REAL_PERMIT', reply: { who: 'Agent', text: replyText(tool, rr) } };
             }
@@ -695,8 +700,9 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
             push({ kind: 'ciba-poll', label: 'CIBA poll: no approval in time', from: 'bff', to: 'idp', verdict: 'deny', traceparent: tp(), note: cibaNote });
           }
         } catch (e) {
-          cibaNote = `CIBA could not start: ${e.message}`;
-          push({ kind: 'ciba-authorize', label: 'CIBA backchannel: bc-authorize failed', from: 'bff', to: 'idp', verdict: 'deny', traceparent: tp(), note: cibaNote });
+          cibaNote = `${authReqId ? 'CIBA stopped' : 'CIBA could not start'}: ${e.message}`;
+          // Which step failed: the request itself (no auth_req_id came back) or the polling after PingOne had accepted it.
+          push({ kind: authReqId ? 'ciba-poll' : 'ciba-authorize', label: authReqId ? 'CIBA poll: failed' : 'CIBA backchannel: bc-authorize failed', from: 'bff', to: 'idp', verdict: 'deny', traceparent: tp(), note: cibaNote });
         }
         if (cibaNote) { rest(2, `Not run: ${cibaNote}`); return { outcome: 'REAL_CIBA_INCOMPLETE', reply: { who: 'Agent', text: `I could not complete the approval: ${cibaNote}` } }; }
       }

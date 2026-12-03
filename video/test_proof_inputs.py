@@ -52,7 +52,7 @@ class MockHopsInARealTake(unittest.TestCase):
         for scene, hops in (("MA7", self.MOCKY), ("MA1", [self.MOCKY[0]]), ("MA6", [{"n": 1, "kind": "ciba-authorize", "verdict": "ok", "source": "mock"}]),
                             ("MA10", [{"n": 1, "kind": "gateway-check", "verdict": "ok", "source": "real"}, {"n": 2, "kind": "credential-swap", "verdict": "ok", "source": "mock"}])):
             self.assertFalse(claims.check(scene, hops)[0], scene)
-        self.assertTrue(claims.check("MA1", [{"n": 1, "kind": "gateway-check", "verdict": "ok", "source": "real"}])[0])
+        self.assertTrue(claims.check("MA1", [{"n": 1, "kind": "gateway-check", "verdict": "ok", "source": "real"}, {"n": 2, "kind": "tool-dispatched", "verdict": "ok", "source": "real"}])[0])
 
 class Compare(unittest.TestCase):
     def test_sides_are_copied_from_the_hops(self):
