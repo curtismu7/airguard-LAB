@@ -95,3 +95,20 @@ describe("label and arrow placement (no overlap)", () => {
     expect(first).toEqual(["b", "t"]);
   });
 });
+
+describe("the diagrams describe the Mock engine, and say so in Real", () => {
+  test("a real run is not pinned onto the mock boxes, and the tab says what the diagram is", () => {
+    const real = runBody("UC1"); real.run.kind = "real";
+    render(<PatternDiagram diagram={DIAGRAM.diagram} lastRun={real} />);
+    expect(screen.getByTestId("diagram-mock-only").textContent).toMatch(/Mock engine.*not your Real run/);
+    fireEvent.click(screen.getByTestId("simulate"));
+    expect(screen.queryByTestId("diagram-hop")).toBeNull();
+  });
+  test("Real mode with no run yet carries the note; Mock carries none", () => {
+    const { unmount } = render(<PatternDiagram diagram={DIAGRAM.diagram} real />);
+    expect(screen.getByTestId("diagram-mock-only")).toBeTruthy();
+    unmount();
+    render(<PatternDiagram diagram={DIAGRAM.diagram} lastRun={runBody("UC1")} />);
+    expect(screen.queryByTestId("diagram-mock-only")).toBeNull();
+  });
+});

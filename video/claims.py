@@ -52,7 +52,11 @@ def _saw(o):
     return "no decision hop at all"
 
 def check(scene, hops):
-    """(met, expected, saw). A scene with no claim is always met. A scene whose caption rests on a distinctive hop (REQUIRES) is met only if the run has that hop."""
+    """(met, expected, saw). A scene with no claim is always met. A scene whose caption rests on a distinctive hop (REQUIRES) is met only if the run has that hop.
+    Only a Real take calls this. A use case can run Mock in Real mode (its hops all say "mock"): a run with any hop that ran but did not really run backs no claim."""
+    claim_here = CLAIMS.get(str(scene).upper())
+    simulated = [h for h in (hops or []) if _ran(h) and h.get("source") != "real"]
+    if claim_here is not None and simulated: return False, SAYS[claim_here], f"a run with {len(simulated)} simulated hop(s)"
     if CLAIMS.get(str(scene).upper()) == "llm_loop":
         # MA3 (2026-12-01): the caption is about a runaway loop on a capped key. Only the Real LLM loop backs it: at least one answered call, then a refused call that names its reason, from llm-call hops of a REAL run.
         calls = [h for h in (hops or []) if _ran(h) and h.get("kind") == "llm-call" and h.get("source") == "real"]
