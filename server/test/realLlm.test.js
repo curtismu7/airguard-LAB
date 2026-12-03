@@ -273,3 +273,14 @@ test('Real LLM steps claim only what happened: the plan call does not "propose t
   });
 });
 
+test("MA3's refused model call logs under the Privilege layer too, and the gateway row does not say it gave no answer", async () => {
+  await withLlm(async (url) => {
+    const r = await go(url, 'MA3');
+    const rows = r.runObservability.rows;
+    assert.deepEqual([...new Set(rows.filter((x) => /LLM call/.test(x.message)).map((x) => x.layer))], ['privilege']);
+    assert.ok(rows.some((x) => x.layer === 'privilege' && x.outcome === 'refused'));
+    const gateway = rows.find((x) => x.layer === 'gateway');
+    assert.match(gateway.message, /Agent Gateway was not called/);
+  });
+});
+

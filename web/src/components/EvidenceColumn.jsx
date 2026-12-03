@@ -77,7 +77,7 @@ export default function EvidenceColumn({ run, selHop, onSelect, config, onTab, o
           {run && uc && run.useCase?.id === uc.id && <GoDeeper uc={uc} vertical={vertical} userId={userId} />}
           {/* MA11's Real SIEM evidence, when the run carries it (Real mode + the SIEM configured) */}
           {run && run.siem && <SiemEvidence siem={run.siem} />}
-          {run && <Why steps={why} testId="evidence-why" />}
+          {run && <div data-catalog=""><Why steps={why} testId="evidence-why" /></div>}
           {/* A segmented control, not a second tablist: the page's tabpanel is the agent area itself. Pressed = the view on show. */}
           <div className="evtabs seg" role="group" aria-label="Evidence view" data-testid="evidence-tabs">
             {tabs.map((v) => (

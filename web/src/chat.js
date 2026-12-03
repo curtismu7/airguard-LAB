@@ -41,11 +41,21 @@ export const APPROVAL = {
 };
 
 // The reasoning steps a reply shows: how the use case was chosen, then what the run did, from its own hops. Nothing here is model output.
-// A Real run is tagged by what its steps did: MA3 makes model calls and no token exchange, MA5 reads the registry.
+// A Real run is tagged by what its steps that ran did: MA3 makes model calls and no token exchange, MA2 does both, a refused token leaves the gateway unused.
+const realUsed = (run) => {
+  const kinds = new Set((run?.hops ?? []).filter((h) => h.source === "real").map((h) => h.kind));
+  return { mcp: kinds.has("token-exchange") || kinds.has("gateway-check"), llm: kinds.has("llm-call") || kinds.has("llm-plan") };
+};
 export const realTag = (run) => {
-  const kinds = new Set((run?.hops ?? []).map((h) => h.kind));
-  if (kinds.has("token-exchange") || kinds.has("gateway-check")) return "Real: sign-in, token exchange, Agent Gateway";
-  return kinds.has("llm-call") || kinds.has("llm-plan") ? "Real: sign-in, Privilege AI gateway" : "Real: sign-in, live services";
+  const { mcp, llm } = realUsed(run);
+  const parts = [mcp ? "token exchange, Agent Gateway" : null, llm ? "Privilege AI gateway" : null].filter(Boolean);
+  return `Real: sign-in, ${parts.join(", ") || "live services"}`;
+};
+const realServers = (run) => {
+  const { mcp, llm } = realUsed(run);
+  if (mcp && llm) return "PingOne, the Agent Gateway and the Privilege AI gateway";
+  if (mcp) return "PingOne and the Agent Gateway";
+  return llm ? "PingOne and the Privilege AI gateway" : "the services each step names";
 };
 
 export function reasoningOf(turn, run) {
@@ -60,7 +70,7 @@ export function reasoningOf(turn, run) {
   if (run.kind === "live") { steps.push("Live mode: only the identity provider was called"); return steps; }
   if (run.kind === "real") {
     const ran = run.hops.filter((h) => h.source === "real").length;
-    steps.push(`Real: ${ran} of ${run.hops.length} hops called real servers (${realTag(run) === "Real: sign-in, token exchange, Agent Gateway" ? "PingOne and the Agent Gateway" : "the services each step names"}); nothing mock was mixed in`);
+    steps.push(`Real: ${ran} of ${run.hops.length} hops called real servers (${realServers(run)}); nothing mock was mixed in`);
     const d = run.hops.find((h) => h.decision);
     if (d) steps.push(`${d.title}: ${d.decision.outcome}${d.decision.by ? ` by ${d.decision.by}` : ""}`);
     return steps;

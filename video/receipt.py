@@ -36,7 +36,7 @@ def scene_lines(rec, limit):
     def score(item):
         rank, i, r = item; lay = r.get("layer")
         if rank == 0: return 0
-        if r.get("origin") != "not-logged" and rank == 1 and lay in ("authorize", "gateway", "resource"): return 1
+        if r.get("origin") != "not-logged" and rank == 1 and lay in ("authorize", "gateway", "resource", "privilege"): return 1
         if r.get("origin") == "not-logged": return 2
         return 3 if rank == 1 else 4
     pick = sorted(best.values(), key=lambda it: (score(it), it[1]))[:limit]
