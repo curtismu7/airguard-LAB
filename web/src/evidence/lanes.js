@@ -24,8 +24,8 @@ export const ACTORS = {
 
 // What an actor is called when the step it takes part in really ran: the table above describes the Mock actors, and a Real run must not read as mock.
 const REAL = {
-  idp: { label: "Identity provider", role: "The identity provider. It signs the customer in, records consent and issues and exchanges tokens." },
-  llm: { role: "The agent's model, called for real through the gateway. It proposes; the policy decides." },
+  idp: { label: "Identity provider", role: "The identity provider. It signs the customer in and issues and exchanges tokens." },
+  llm: { role: "The agent's model. Each step shows what was sent to it and whether it was answered.", sees: "what the step's request shows" },
 };
 export const ranReal = (hops, id) => (hops || []).some((h) => h.source === "real" && (h.from === id || h.to === id));
 

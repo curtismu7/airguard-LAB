@@ -6,7 +6,7 @@ resolves ids and reshapes records.
   proof_hops(by_scene)                  [{id, ran, decision, origin}] for proofCounts, over the scenes recorded so far
   compare_sides(by_scene, left, right)  (left_side, right_side) for a compare slide; an id is "<scene>:<hop kind>" (for example "MA1:gateway-check"); a side not found is None
   basis_for_hop(hop)                    the basis chip a hop's caption wears: spec (its first versioned citation, from the hop's own record) else simulated (this lab's runs are mock)
-Decision points in this lab: the Authorize decision and the gateway check. Their verdict ok = allowed, deny = refused, anything else (an obligation: a hold) decides nothing yet.
+Decision points are the ones claims._is_decision names (Authorize, the gateway check, and the Real LLM and A2A calls). Their verdict ok = allowed, deny = refused, anything else (an obligation: a hold) decides nothing yet.
 """
 import re
 from claims import _is_decision

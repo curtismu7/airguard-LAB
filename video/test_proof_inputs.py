@@ -33,6 +33,10 @@ class RealCallDecisions(unittest.TestCase):
         hops = [{"n": 1, "kind": "sign-in", "verdict": "ok", "source": "real"}, {"n": 2, "kind": "llm-call", "verdict": "ok", "source": "real"}, {"n": 3, "kind": "llm-call", "verdict": "ok", "source": "real"},
                 {"n": 4, "kind": "llm-call", "verdict": "deny", "source": "real"}, {"n": 5, "kind": "llm-call", "verdict": "skip", "source": "not-run"}]
         self.assertEqual([h["decision"] for h in proof_hops({"MA3": hops}, real=True)], [None, "allowed", "allowed", "refused", None])
+    def test_a_real_a2a_answer_and_a_real_refused_call_are_counted_and_a_failed_call_is_not(self):
+        hops = [{"n": 1, "kind": "a2a-protocol-message", "verdict": "ok", "source": "real"}, {"n": 2, "kind": "a2a-mismatch-probe", "verdict": "deny", "source": "real"},
+                {"n": 3, "kind": "a2a-protocol-message", "verdict": "deny", "source": "real"}]
+        self.assertEqual([h["decision"] for h in proof_hops({"MA4": hops}, real=True)], ["allowed", "refused", None])
     def test_a_mock_hop_of_a_real_only_kind_is_not_a_decision(self):
         self.assertEqual(proof_hops({"MA4": [{"n": 1, "kind": "a2a-mismatch-probe", "verdict": "deny", "source": "mock"}]})[0]["decision"], None)
 
