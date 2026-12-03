@@ -172,6 +172,7 @@ async function cibaBcAuthorize({ envId, clientId, clientSecret, loginHint, bindi
     err.edge = r.status === 403 && /Credential|SignedHeaders|AWS/i.test(`${j.message ?? ''}`);
     throw err;
   }
+  if (typeof j.auth_req_id !== 'string' || !j.auth_req_id) throw new Error(`bc-authorize answered HTTP ${r.status} with no auth_req_id`);   // a 2xx that accepted nothing
   return { authReqId: j.auth_req_id, expiresIn: j.expires_in ?? 300, interval: j.interval ?? 5 };
 }
 async function cibaPoll({ envId, clientId, clientSecret, authReqId, fetchImpl, timeoutMs }) {
@@ -471,10 +472,11 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           outcome = 'REAL_NOT_CONFIGURED'; reply = { who: 'Agent', text: `The Agent Registry read is not configured: ${rcfg.problem}` };
           return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome, reply, gatewayTrace: [] });
         }
-        push({ kind: 'personal-agent-lookup', label: "Agent Registry: reading the owner's registry over the local console API", from: 'bff', to: 'registry', verdict: 'ok', traceparent: tp(),
-          request: { url: `${rcfg.base}/api/${rcfg.tenant}/v1/agentaccesskeys?ObjectMeta.Namespace=default`, note: 'x-procyon-session-id is a correlation id, not a credential; the listener trusts loopback callers' } });
         let keys = null; let regErr = null;
         try { keys = await listRegistryKeys(rcfg); } catch (e) { regErr = e; }
+        // The read's step is written after the console answered: it says ok only when the read worked.
+        push({ kind: 'personal-agent-lookup', label: "Agent Registry: reading the owner's registry over the local console API", from: 'bff', to: 'registry', verdict: regErr ? 'deny' : 'ok', traceparent: tp(),
+          request: { url: `${rcfg.base}/api/${rcfg.tenant}/v1/agentaccesskeys?ObjectMeta.Namespace=default`, note: 'x-procyon-session-id is a correlation id, not a credential; the listener trusts loopback callers' } });
         if (regErr) {
           push({ kind: 'gateway-permit', label: 'Agent Registry: the read was refused', from: 'bff', to: 'registry', verdict: 'deny', traceparent: tp(), note: regErr.message });
           finishNotRun(4, `Not run: the registry read failed (${regErr.message})`);
@@ -483,6 +485,11 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
         }
         const read = registryHop(keys); const shown = read.response.badges;
         push({ ...read, from: 'bff', to: 'registry', traceparent: tp() });
+        if (read.verdict !== 'ok') {
+          const text = 'The Agent Registry answered, with no agent key to show.';
+          push({ kind: 'agent-reply', label: 'Agent reply: not written, there is no badge', from: 'agent', to: 'page', verdict: 'skip', source: 'not-run', traceparent: tp(), note: text });
+          return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: 'REAL_REGISTRY_EMPTY', reply: { who: 'Agent', text }, gatewayTrace: [] });
+        }
         push({ kind: 'agent-reply', label: 'Agent reply: the badges, from the live registry', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(),
           response: { badges: shown, count: keys.length } });
         const names = shown.map((k) => k.name).filter(Boolean).slice(0, 4).join(', ');

@@ -14,9 +14,9 @@ DECISION_KINDS = ("authorize-decision", "gateway-check")
 
 CLAIMS = {"MA1": "permit", "MA2": "permit", "MA3": "llm_loop", "MA4": "permit_then_refusal", "MA5": "permit", "MA6": "hold", "MA7": "refusal", "MA8": "permit", "MA9": None, "MA10": "permit", "MA11": "permit"}
 # Steps a caption's claim RESTS ON, beyond "nothing was refused": the scene's own step, really run and ok. Without it a run where nothing happened (a refused token, a failed tool) would read as allowed.
-# MA2: the broker's LLM plan and the tool call. MA5: the registry's answer (the lab names that step gateway-permit). The others: the tool call that was dispatched.
+# MA2: the broker's LLM plan and the tool call. MA6: the approval that arrived, then the call it released (its captions say money moves only when a person says so). MA5: the registry's answer (the lab names that step gateway-permit). The others: the tool call that was dispatched.
 # MA10 is held back on purpose: its wording says the gateway injects a credential, no Real run shows that (Real writes no credential-swap), so this stays unmet until MA10 has its own Real wording.
-REQUIRES = {"MA1": ("tool-dispatched",), "MA2": ("llm-plan", "tool-dispatched"), "MA5": ("gateway-permit",), "MA8": ("tool-dispatched",), "MA10": ("credential-swap",), "MA11": ("tool-dispatched",)}
+REQUIRES = {"MA1": ("tool-dispatched",), "MA2": ("llm-plan", "tool-dispatched"), "MA5": ("gateway-permit",), "MA6": ("ciba-poll", "tool-dispatched"), "MA8": ("tool-dispatched",), "MA10": ("credential-swap",), "MA11": ("tool-dispatched",)}
 # Claims no hop of the run can show (redaction of a profile, an entry in the customer's SIEM): they are not checked, and the take lists them in result.json ("claims_unchecked") so a person decides.
 UNCHECKED = {"MA8": "the profile comes back redacted", "MA11": "the audit entry is in the customer's SIEM"}
 SAYS = {"llm_loop": "calls answered on the capped key, then the gateway's own refusal with its reason (llm-call hops)", "permit": "an allowed call and no refusal", "refusal": "a refusal that names its reason", "permit_then_refusal": "an allowed call, then a refusal",

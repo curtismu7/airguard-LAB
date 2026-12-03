@@ -78,11 +78,16 @@ class SceneClaims(unittest.TestCase):
         self.assertFalse(claims.check("MA3", [hop(2, "gateway-check", verdict="deny")])[0])   # a refusal with no named reason is not the claim
     def test_the_approval_scene_needs_a_hold_hop(self):
         self.assertFalse(claims.check("MA6", self.PERMIT)[0])
-        self.assertTrue(claims.check("MA6", self.PERMIT + [hop(3, "ciba-poll", verdict="held")])[0])
+        approved = self.PERMIT + [hop(3, "ciba-poll", verdict="held"), hop(4, "ciba-poll"), hop(5, "tool-dispatched")]
+        self.assertTrue(claims.check("MA6", approved)[0])
+        # "money moves only when a person says so": a hold alone, a denial, a timeout or an approval with no call after it is not that
+        self.assertFalse(claims.check("MA6", self.PERMIT + [hop(3, "ciba-poll", verdict="held")])[0])
+        self.assertFalse(claims.check("MA6", self.PERMIT + [hop(3, "ciba-poll", verdict="held"), hop(4, "ciba-poll", verdict="deny")])[0])
+        self.assertFalse(claims.check("MA6", self.PERMIT + [hop(3, "ciba-poll", verdict="held"), hop(4, "ciba-poll")])[0])
         # an approval request that failed, or a step written before it was answered, is not a hold
         self.assertFalse(claims.check("MA6", self.PERMIT + [hop(3, "ciba-authorize"), hop(4, "ciba-authorize", verdict="deny")])[0])
         self.assertFalse(claims.check("MA6", self.PERMIT + [hop(3, "ciba-authorize"), hop(4, "ciba-poll", verdict="deny")])[0])
-        self.assertTrue(claims.check("MA6", [hop(2, "gateway-check", verdict="obligation")])[0])
+        self.assertFalse(claims.check("MA6", [hop(2, "gateway-check", verdict="obligation")])[0])
     def test_not_run_hops_are_ignored_and_no_run_record_means_unmet(self):
         self.assertFalse(claims.check("MA3", [hop(2, "gateway-check", verdict="deny", decision_reason="x", source="not-run")])[0])
         self.assertFalse(claims.check("MA3", [])[0])
@@ -147,6 +152,7 @@ class LlmClaims(unittest.TestCase):
         self.assertTrue(claims.check("MA2", chain + [hop(3, "llm-plan", source="real")])[0])
         self.assertFalse(claims.check("MA2", chain + [hop(3, "llm-plan", verdict="skip", source="not-run")])[0])
         self.assertFalse(claims.check("MA2", chain + [hop(3, "llm-plan", source="mock")])[0], "a Mock llm-plan never backs a Real caption")
+        self.assertFalse(claims.check("MA2", [h for h in chain if h["kind"] != "tool-dispatched"] + [hop(3, "llm-plan", source="real")])[0], "the plan alone: the call was never dispatched")
 
 class SceneHops(unittest.TestCase):
     CHAIN = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(7, "tool-dispatched"), hop(9, "agent-reply")]
