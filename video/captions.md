@@ -725,6 +725,38 @@ Real runs: both sides are the gateway's own answers. The refusal names a reason;
 
 ---
 
+# Slide: ma3-real
+
+## Title
+MA3 · The CFO sleeps at night — budgets and rate limits
+
+## Lead
+A runaway batch job can run all night. Its key has a limit.
+
+## Column A: Products used
+- PingOne SSO
+- PingOne Privilege (the LLM key)
+
+## Column B: The value
+- This demo key: 2 model calls a minute
+- Two answered, the third refused with a reason
+- Its monthly budget is not reached here
+
+## Verdict
+The gateway refuses call three: rate limit exceeded.
+
+---
+
+# Step: ma3-real
+
+## Title
+A runaway batch job hits a limit
+
+## Text
+A short loop stands in for the batch job. The gateway answers two model calls and refuses the third, with its reason on record.
+
+---
+
 # Slide: observability-real
 
 ## Style
