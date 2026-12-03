@@ -57,10 +57,8 @@ export function realGate(uc, cast, { cibaOk = cibaConfigured(), registryOk = reg
   }
   // The chain decides: the catalog's `needs` list names the products the scene's story touches (every AirGuard Airlines scene touches Privilege),
   // not the hops the engine runs; only a real Privilege-lane hop (credential-swap, id-jag, ...) keeps a use case Mock.
-  // MA10 is the one exception (owner, 2026-11-25): its credential-swap chain runs the same delegated-token
-  // Real path as MA1 — sign-in, agent token, the two RFC 8693 exchanges, the gateway — and the brokered
-  // credential itself is injected at the gateway edge (JIT), so the agent never holds one. That is the scene's
-  // point, and it holds in Real: the delegated token carries no secret for the agent to leak.
+  // MA10 is the one exception (owner, 2026-11-25): it runs the same delegated-token Real path as MA1 (sign-in, agent token, the two RFC 8693 exchanges, the gateway). The agent holds no stored
+  // credential; the brokered injection the scene's story describes is not observed by the lab, so the Real run claims nothing about it.
   if (chain.some((k) => PRIVILEGE_LANE.test(k)) && uc.id !== 'MA10') return { real: false, reason: 'the Privilege, PingFederate and ID-JAG lanes are not part of this Real path' };
   if (chain.includes('personal-agent-lookup')) {
     // MA5 is the one registry scene with a Real path: the badge is read live from the owner's Privilege

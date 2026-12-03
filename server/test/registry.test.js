@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { listKeys } from '../src/registry.js';
+import { listKeys, registryHop } from '../src/registry.js';
 
 const TENANT = '11111111-2222-3333-4444-555555555555';
 const SECRET_KEY = 'vk-this-value-must-never-leave-the-module';
@@ -26,6 +26,7 @@ async function withConsole(fn) {
   const server = https.createServer({ ...selfSigned(), SNICallback: (name, cb) => cb(null, undefined) }, (req, res) => {
     seen.push({ url: req.url, host: req.headers.host });
     const ok = req.url === `/api/${TENANT}/v1/agentaccesskeys?ObjectMeta.Namespace=default`;
+    if (req.url.startsWith('/api/no-list/')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(req.url.includes('?') ? '{}' : ''); return; }
     res.writeHead(ok ? 200 : 401, { 'content-type': 'application/json' });
     res.end(JSON.stringify(ok
       ? { AgentAccessKeys: [{ ObjectMeta: { Name: 'meridian-agent', Kind: 'AgentAccessKey' }, Spec: { Scopes: ['booking.read'], VirtualKey: SECRET_KEY, RealKey: SECRET_KEY, Revoked: false } }] }
@@ -60,3 +61,19 @@ test('MA5 registry read: a console that answers with an HTTP status is reported 
     await assert.rejects(() => listKeys({ base, tenant: '99999999-2222-3333-4444-555555555555' }), /answered HTTP 401/);
   });
 });
+
+test('MA5 registry read: a 200 with no key list is a failed read, never an empty registry', async () => {
+  await withConsole(async (base) => {
+    await assert.rejects(() => listKeys({ base, tenant: 'no-list' }), /HTTP 200 with no key list/);
+  });
+});
+
+test('MA5 registry hop: it says ok only when at least one badge was read', () => {
+  const badge = { name: 'a', revoked: false };
+  assert.equal(registryHop([badge]).verdict, 'ok'); assert.equal(registryHop([badge]).response.badges.length, 1);
+  for (const keys of [[], [{ name: 'old', revoked: true }]]) {
+    const h = registryHop(keys);
+    assert.equal(h.verdict, 'skip'); assert.equal(h.source, 'not-run'); assert.match(h.note, /no agent key to show/);
+  }
+});
+

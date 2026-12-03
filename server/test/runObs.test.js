@@ -236,13 +236,14 @@ test('real (fakes): the gateway answers decide the rows: a DENY is refused at Au
   }
 });
 
-test('real (fakes): MA10 narrates a credential broker the lab never saw, so the Privilege layer stays not-logged', async () => {
+test('real (fakes): MA10 writes no credential-broker step (the lab never sees one), and the Privilege layer stays not-logged', async () => {
   await withFull(async (url) => {
     await toReal(url, 'real-c'); await signIn(url, 'real-c');
     const r = await run(url, 'MA10', {}, W('real-c'));
     assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.run.kind, 'real', 'MA10 runs Real against the fakes');
     const x = rec(r);
-    assert.ok(r.body.run.hops.some((h) => h.kind === 'credential-swap'), 'the Real run does carry the lab\'s narration hop');
+    assert.ok(!r.body.run.hops.some((h) => h.kind === 'credential-swap'), 'no step the lab did not observe');
+    assert.ok(r.body.run.hops.some((h) => h.kind === 'tool-dispatched' && h.verdict === 'ok'), 'the call itself still runs');
     assert.equal(rows(x, 'privilege').filter((q) => q.origin === 'response').length, 0);
     assert.equal(x.coverage.privilege, 'not-logged');
   });

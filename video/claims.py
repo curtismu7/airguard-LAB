@@ -11,15 +11,16 @@ The expectations come from the lab's own catalog (data/usecases.json expectedOut
 Decision points in this lab: the Authorize decision and the gateway check (their verdict ok = allowed, deny = refused, obligation = a hold); in MA4\'s Real A2A leg, the partner\'s answer and the refused call (see _is_decision).
 """
 DECISION_KINDS = ("authorize-decision", "gateway-check")
-HOLD_KINDS = ("ciba-authorize", "ciba-poll")
 
 CLAIMS = {"MA1": "permit", "MA2": "permit", "MA3": "llm_loop", "MA4": "permit_then_refusal", "MA5": "permit", "MA6": "hold", "MA7": "refusal", "MA8": "permit", "MA9": None, "MA10": "permit", "MA11": "permit"}
-# Hops a caption's claim RESTS ON, beyond a decision: the scene's own distinctive hop (from the Mock chain; the Real chain must have it too). MA2: the broker's LLM plan; MA10: the credential swap.
-REQUIRES = {"MA2": ("llm-plan",), "MA10": ("credential-swap",)}
+# Steps a caption's claim RESTS ON, beyond "nothing was refused": the scene's own step, really run and ok. Without it a run where nothing happened (a refused token, a failed tool) would read as allowed.
+# MA2: the broker's LLM plan and the tool call. MA5: the registry's answer (the lab names that step gateway-permit). The others: the tool call that was dispatched.
+# MA10 is held back on purpose: its wording says the gateway injects a credential, no Real run shows that (Real writes no credential-swap), so this stays unmet until MA10 has its own Real wording.
+REQUIRES = {"MA1": ("tool-dispatched",), "MA2": ("llm-plan", "tool-dispatched"), "MA5": ("gateway-permit",), "MA8": ("tool-dispatched",), "MA10": ("credential-swap",), "MA11": ("tool-dispatched",)}
 # Claims no hop of the run can show (redaction of a profile, an entry in the customer's SIEM): they are not checked, and the take lists them in result.json ("claims_unchecked") so a person decides.
 UNCHECKED = {"MA8": "the profile comes back redacted", "MA11": "the audit entry is in the customer's SIEM"}
 SAYS = {"llm_loop": "calls answered on the capped key, then the gateway's own refusal with its reason (llm-call hops)", "permit": "an allowed call and no refusal", "refusal": "a refusal that names its reason", "permit_then_refusal": "an allowed call, then a refusal",
-        "hold": "a hold for a human approval (a CIBA hop)", None: "nothing about a decision"}
+        "hold": "a hold for a human approval (an accepted CIBA request)", None: "nothing about a decision"}
 
 def _ran(h): return isinstance(h, dict) and h.get("source") != "not-run" and h.get("verdict") != "skip"
 
@@ -38,7 +39,8 @@ def observed(hops):
     dec = [h for h in hops if _is_decision(h)]
     refused = [h for h in dec if h.get("verdict") == "deny"]
     allowed = [h for h in dec if h.get("verdict") == "ok"]
-    held = any(h.get("kind") in HOLD_KINDS for h in hops) or any(h.get("verdict") == "obligation" for h in dec)
+    # a hold is an approval PingOne accepted and is waiting on (ciba-poll held), or a decision that obliges one; a request that failed holds nothing
+    held = any(h.get("kind") == "ciba-poll" and h.get("verdict") == "held" for h in hops) or any(h.get("verdict") == "obligation" for h in dec)
     reason = any((h.get("decision_reason") or h.get("why") or h.get("error") or h.get("failed_check")) for h in refused)
     order_ok = False
     if allowed and refused:   # an allowed decision comes before a refusal (hop order is the run's order)
@@ -73,7 +75,7 @@ def check(scene, hops):
     o = observed(hops); saw = _saw(o); expected = SAYS[claim]
     need = REQUIRES.get(str(scene).upper())
     if need:
-        have = {h.get("kind") for h in (hops or []) if _ran(h) and (h.get("kind") != "llm-plan" or h.get("source") == "real")}   # a Mock llm-plan never backs a Real caption
+        have = {h.get("kind") for h in (hops or []) if _ran(h) and h.get("verdict") == "ok" and h.get("source") == "real"}   # only a step that really ran and succeeded backs a caption
         missing = [k for k in need if k not in have]
         expected = f"{expected} and the hop(s) it rests on ({', '.join(need)})"
         if missing: return False, expected, f"{saw}; no {', '.join(missing)} hop in the run"

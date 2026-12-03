@@ -81,6 +81,13 @@ const alternates = (base) => {
   return alt ? [base, `${u.protocol}//${alt}:${u.port || (u.protocol === 'https:' ? 443 : 80)}`] : [base];
 };
 
+// The Real hop for a registry read that answered. It says ok only when there is at least one badge to show: an empty list proves no agent has one.
+export function registryHop(keys) {
+  const badges = keys.filter((k) => !k.revoked).slice(0, 8);
+  const hop = { kind: 'gateway-permit', label: `Agent Registry: ${keys.length} agent keys, ${badges.length} shown (revoked hidden)`, response: { badges } };
+  return badges.length ? { ...hop, verdict: 'ok' } : { ...hop, verdict: 'skip', source: 'not-run', note: 'The registry answered, with no agent key to show.' };
+}
+
 export async function listKeys({ base, tenant } = {}) {
   // A host that ANSWERED (an HTTP status) says more than one that could not be reached, so that error wins; otherwise the FIRST host's failure
   // is reported (a fallback host's refusal must not replace it).
@@ -91,7 +98,8 @@ export async function listKeys({ base, tenant } = {}) {
     try { r = await localGet(`${b}/api/${tenant}/v1/agentaccesskeys?ObjectMeta.Namespace=default`, { 'x-procyon-session-id': session }); }
     catch (e) { first ??= e; continue; }
     const j = r.json;
-    if (r.status === 200) return (j.AgentAccessKeys ?? []).map(badge);
+    if (r.status === 200 && Array.isArray(j.AgentAccessKeys)) return j.AgentAccessKeys.map(badge);
+    if (r.status === 200) { answered ??= new Error('the Agent Registry answered HTTP 200 with no key list'); continue; }
     answered ??= new Error(`the Agent Registry answered HTTP ${r.status}: ${typeof j === 'string' ? j.slice(0, 120) : (j.message ?? '')}`.trim());
   }
   throw (answered ?? first ?? new Error('the Agent Registry was not reachable'));

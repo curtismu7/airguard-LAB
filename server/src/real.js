@@ -23,7 +23,7 @@ import { createGatewaySession, gatewayUrlProblem, parseAuditTrail } from './mcpC
 import { NEEDS_ACCOUNTS, toolArgs } from './realGate.js';
 import { cibaConfigured } from './ciba.js';
 import { liveSettingsFor } from './settings.js';
-import { listKeys as listRegistryKeys, registryConfig } from './registry.js';
+import { listKeys as listRegistryKeys, registryConfig, registryHop } from './registry.js';
 import { a2aConfig, refusedCall, sseBlocks } from './a2a.js';
 import { llmConfig, llmCall, llmPlanHop, llmLoop } from './llm.js';
 import { siemConfig, findEvidence, SIEM_INDEX } from './siem.js';
@@ -481,9 +481,8 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           outcome = 'REAL_REGISTRY_REFUSED'; reply = { who: 'Agent', text: `The Agent Registry refused the read: ${regErr.message}` };
           return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome, reply, gatewayTrace: [] });
         }
-        const shown = keys.filter((k) => !k.revoked).slice(0, 8);
-        push({ kind: 'gateway-permit', label: `Agent Registry: ${keys.length} agent keys, ${shown.length} shown (revoked hidden)`, from: 'bff', to: 'registry', verdict: 'ok', traceparent: tp(),
-          response: { badges: shown } });
+        const read = registryHop(keys); const shown = read.response.badges;
+        push({ ...read, from: 'bff', to: 'registry', traceparent: tp() });
         push({ kind: 'agent-reply', label: 'Agent reply: the badges, from the live registry', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(),
           response: { badges: shown, count: keys.length } });
         const names = shown.map((k) => k.name).filter(Boolean).slice(0, 4).join(', ');
@@ -551,16 +550,9 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
             finishNotRun(0, 'Not run: the delegated token carries no act claim, so the gateway was not called.');
           } else {
             addToken('delegated token (REAL, exchange 2: for the gateway)', delegated, `REAL delegated token: your subject, the agent in the act claim, the gateway audience and scope. Shown raw for teaching.${audNote}`, true);
-            // MA10's point, held in Real (owner, 2026-11-25): the agent never holds a credential. The delegated
-            // token it presents carries no secret; the brokered operator credential, if policy calls for one, is
-            // injected at the gateway edge (JIT, TTL-bounded) and is never visible to this process or the agent.
-            if (uc.id === 'MA10') {
-              push({ kind: 'credential-swap', label: 'Credential broker: the agent presents a delegated token — no secret — and the gateway injects at the edge', from: 'privilege', to: 'mcp', verdict: 'ok', traceparent: tp(),
-                note: 'The agent holds no credential: its token delegates, it does not disclose. The operator credential the tool call needs is brokered by the gateway (JIT, TTL-bounded, never shown to the agent) — the stolen-credential incident class disappears by construction.',
-                request: { headers: { authorization: 'Bearer [the delegated token: no secret in it]' } }, response: { injected: 'at the gateway edge, not visible to the agent or this lab' } });
-            }
+            // MA10 in Real writes no credential-broker step: the agent presents this delegated token, and whether a stored credential is injected downstream is not something this lab can see.
             const seen = [];
-            try { const gw = await gatewayLeg({ token: delegated, vertical, tool, uc, tp, push, notRun, seen, traceId: trace.traceId }); outcome = gw.outcome; reply = gw.reply; } finally { gatewayTrace = realExchanges(seen, { url: config.gatewayUrl, token: delegated }); }
+            try { const gw = await gatewayLeg({ token: delegated, vertical, tool, uc, tp, push, notRun, seen, traceId: trace.traceId, session }); outcome = gw.outcome; reply = gw.reply; } finally { gatewayTrace = realExchanges(seen, { url: config.gatewayUrl, token: delegated }); }
           }
         }
       }
@@ -569,7 +561,7 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
   }
 
   // 4-8: the Agent Gateway as an MCP client, the decision read from its answer, the tool, the API behind it and the reply.
-  async function gatewayLeg({ token, vertical, tool, uc, tp, push, notRun, seen, traceId }) {
+  async function gatewayLeg({ token, vertical, tool, uc, tp, push, notRun, seen, traceId, session }) {
     const gs = createGatewaySession({ url: config.gatewayUrl, token, vertical, nextTraceparent: tp, fetchImpl: gatewayFetch ?? fetchImpl });
     const shownReq = (c, body) => ({ method: 'POST', url: config.gatewayUrl, headers: Object.fromEntries(c.sentHeaders.map((k) => [k, k === 'authorization' ? 'Bearer [the delegated token]' : k === 'traceparent' ? c.traceparent : k === 'x-active-vertical' ? vertical : k === 'x-token-validation' ? 'jwks' : k === 'mcp-session-id' ? short(gs.sessionId()) : k === 'mcp-protocol-version' ? '(from initialize)' : k === 'accept' ? 'application/json, text/event-stream' : 'application/json'])), body });
     const shownRes = (c, body) => ({ status: c.status, headers: Object.fromEntries(Object.entries(c.headers).map(([k, v]) => [k, k === 'mcp-session-id' ? short(v) : v])), body });
@@ -654,13 +646,13 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
         const cibaId = cfg['MA_CIBA_CLIENT_ID'];
         const cibaSec = cfg['MA_CIBA_CLIENT_SECRET'] ?? cfg['MA_CIBA_APP_CREDENTIAL'];
         const approver = cfg.MA_CIBA_LOGIN_HINT || session?.claims?.sub;
-        push({ kind: 'ciba-authorize', label: 'CIBA backchannel: bc-authorize to PingOne', from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(),
-          request: { url: `https://auth.pingone.com/${envId}/as/bc-authorize`, login_hint: approver, binding_message: 'APPROVE $4,120 refund' } });
         let authReqId = null;
         let cibaNote = null;
         try {
           const init = await cibaBcAuthorize({ envId, clientId: cibaId, clientSecret: cibaSec, loginHint: approver, bindingMessage: 'APPROVE', fetchImpl, timeoutMs });
           authReqId = init.authReqId;
+          push({ kind: 'ciba-authorize', label: 'CIBA backchannel: bc-authorize to PingOne', from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(),
+            request: { url: `https://auth.pingone.com/${envId}/as/bc-authorize`, login_hint: approver, binding_message: 'APPROVE $4,120 refund' } });
           push({ kind: 'ciba-poll', label: `CIBA poll: waiting for the approval on the registered authenticator (interval ${init.interval}s)`, from: 'bff', to: 'idp', verdict: 'held', traceparent: tp(),
             request: { grant_type: 'urn:openid:params:grant-type:ciba', auth_req_id: `${init.authReqId.slice(0, 8)}…` } });
           // Poll for up to 3 minutes; the approval arrives on the authenticator, not in this process.
@@ -695,8 +687,9 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
             push({ kind: 'ciba-poll', label: 'CIBA poll: no approval in time', from: 'bff', to: 'idp', verdict: 'deny', traceparent: tp(), note: cibaNote });
           }
         } catch (e) {
-          cibaNote = `CIBA could not start: ${e.message}`;
-          push({ kind: 'ciba-authorize', label: 'CIBA backchannel: bc-authorize failed', from: 'bff', to: 'idp', verdict: 'deny', traceparent: tp(), note: cibaNote });
+          cibaNote = `${authReqId ? 'CIBA stopped' : 'CIBA could not start'}: ${e.message}`;
+          // Which step failed: the request itself (no auth_req_id came back) or the polling after PingOne had accepted it.
+          push({ kind: authReqId ? 'ciba-poll' : 'ciba-authorize', label: authReqId ? 'CIBA poll: failed' : 'CIBA backchannel: bc-authorize failed', from: 'bff', to: 'idp', verdict: 'deny', traceparent: tp(), note: cibaNote });
         }
         if (cibaNote) { rest(2, `Not run: ${cibaNote}`); return { outcome: 'REAL_CIBA_INCOMPLETE', reply: { who: 'Agent', text: `I could not complete the approval: ${cibaNote}` } }; }
       }

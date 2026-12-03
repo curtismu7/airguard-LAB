@@ -65,7 +65,9 @@ class SceneClaims(unittest.TestCase):
     PERMIT = [hop(1, "authorize-decision"), hop(2, "gateway-check")]
     DENY = [hop(1, "authorize-decision"), hop(2, "gateway-check", verdict="deny", decision_reason="rate_limited")]
     def test_a_permit_scene_is_met_unless_something_was_refused(self):
-        self.assertTrue(claims.check("MA1", self.PERMIT)[0]); self.assertFalse(claims.check("MA1", self.DENY)[0])
+        ran = [hop(7, "tool-dispatched")]
+        self.assertTrue(claims.check("MA1", self.PERMIT + ran)[0]); self.assertFalse(claims.check("MA1", self.DENY + ran)[0])
+        self.assertFalse(claims.check("MA1", self.PERMIT)[0], "a decision alone: the call was never dispatched")
     def test_the_refusal_scene_needs_a_refusal_with_a_reason(self):
         self.assertTrue(claims.check("MA7", self.DENY)[0])   # MA7: a refusal that names its reason (the generic gateway or Authorize deny)
         met, expected, saw = claims.check("MA7", self.PERMIT)
@@ -76,7 +78,10 @@ class SceneClaims(unittest.TestCase):
         self.assertFalse(claims.check("MA3", [hop(2, "gateway-check", verdict="deny")])[0])   # a refusal with no named reason is not the claim
     def test_the_approval_scene_needs_a_hold_hop(self):
         self.assertFalse(claims.check("MA6", self.PERMIT)[0])
-        self.assertTrue(claims.check("MA6", self.PERMIT + [hop(3, "ciba-poll")])[0])
+        self.assertTrue(claims.check("MA6", self.PERMIT + [hop(3, "ciba-poll", verdict="held")])[0])
+        # an approval request that failed, or a step written before it was answered, is not a hold
+        self.assertFalse(claims.check("MA6", self.PERMIT + [hop(3, "ciba-authorize"), hop(4, "ciba-authorize", verdict="deny")])[0])
+        self.assertFalse(claims.check("MA6", self.PERMIT + [hop(3, "ciba-authorize"), hop(4, "ciba-poll", verdict="deny")])[0])
         self.assertTrue(claims.check("MA6", [hop(2, "gateway-check", verdict="obligation")])[0])
     def test_not_run_hops_are_ignored_and_no_run_record_means_unmet(self):
         self.assertFalse(claims.check("MA3", [hop(2, "gateway-check", verdict="deny", decision_reason="x", source="not-run")])[0])
@@ -138,18 +143,30 @@ class LlmClaims(unittest.TestCase):
         ok = {"n": 2, "kind": "llm-call", "verdict": "ok", "source": "real", "response": {"status": 200, "body": {"model": "m"}}}
         self.assertTrue(claims.check("MA3", [proof_inputs.compact_hop(ok), proof_inputs.compact_hop(raw)])[0])
     def test_ma2_needs_a_real_answered_llm_plan_hop_not_a_skipped_one(self):
-        chain = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(9, "agent-reply")]
+        chain = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(7, "tool-dispatched"), hop(9, "agent-reply")]
         self.assertTrue(claims.check("MA2", chain + [hop(3, "llm-plan", source="real")])[0])
         self.assertFalse(claims.check("MA2", chain + [hop(3, "llm-plan", verdict="skip", source="not-run")])[0])
         self.assertFalse(claims.check("MA2", chain + [hop(3, "llm-plan", source="mock")])[0], "a Mock llm-plan never backs a Real caption")
 
 class SceneHops(unittest.TestCase):
-    CHAIN = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(9, "agent-reply")]
+    CHAIN = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(7, "tool-dispatched"), hop(9, "agent-reply")]
     def test_a_caption_that_rests_on_a_distinctive_hop_needs_that_hop(self):
         met, expected, saw = claims.check("MA2", self.CHAIN)
         self.assertFalse(met); self.assertIn("llm-plan", saw)   # the live chain has no LLM hop: the virtual-key caption is not backed
         self.assertTrue(claims.check("MA2", self.CHAIN + [hop(3, "llm-plan")])[0])
-        self.assertFalse(claims.check("MA10", self.CHAIN)[0]); self.assertTrue(claims.check("MA10", self.CHAIN + [hop(4, "credential-swap")])[0])
+        # MA10's wording says the gateway injects a credential. No Real run shows that, so no Real take may record it, however well the tool call went.
+        met, _, saw = claims.check("MA10", self.CHAIN); self.assertFalse(met); self.assertIn("credential-swap", saw)
+    def test_an_allowed_caption_needs_its_own_step_really_run_and_ok(self):
+        refused_token = [hop(1, "sign-in"), hop(2, "actor-token", verdict="deny")]
+        for scene in ("MA1", "MA5", "MA8", "MA11"):
+            for name, hops in (("no hops", []), ("only skipped", [hop(2, "tool-dispatched", verdict="skip", source="not-run")]), ("refused token", refused_token),
+                               ("tool answered an error", [hop(5, "gateway-check"), hop(7, "tool-dispatched", verdict="deny")]), ("sign-in only", [hop(1, "sign-in")])):
+                self.assertFalse(claims.check(scene, hops)[0], f"{scene}: {name}")
+        self.assertTrue(claims.check("MA1", self.CHAIN)[0])
+        registry = [hop(1, "sign-in"), hop(2, "personal-agent-lookup"), hop(3, "gateway-permit"), hop(4, "agent-reply")]
+        self.assertTrue(claims.check("MA5", registry)[0])
+        self.assertFalse(claims.check("MA5", [hop(2, "personal-agent-lookup"), hop(3, "gateway-permit", verdict="deny")])[0])
+        self.assertFalse(claims.check("MA5", self.CHAIN)[0], "a tool call is not the registry read")
     def test_claims_no_hop_can_show_are_listed_not_checked(self):
         self.assertIn("MA8", claims.UNCHECKED); self.assertIn("MA11", claims.UNCHECKED)
         self.assertTrue(claims.check("MA8", self.CHAIN)[0])
