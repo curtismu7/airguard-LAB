@@ -1,0 +1,260 @@
+// MA2 and MA3 in Real (owner, 2026-12-01): a real call to the Privilege AI gateway's LLM route with a virtual key. MA2 (a normal key) shows an llm-plan hop; MA3 (a dedicated
+// key with a deliberately low limit) sends a short loop and shows the gateway's OWN refusal (429, rate_limit_exceeded, retry-after). Against fakes only: the fake PingOne
+// and Agent Gateway of real.test.js, and a fake LLM gateway that answers the way the Privilege gateway does. A refusal hop exists only when a real 429 came back.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createReal, realConfig } from '../src/real.js';
+import { post, run, withServer } from './helpers.js';
+import { DEMO_PASSWORD, SCOPE, AGENT_SCOPE, fullSettingsFor, startFakePingOne } from './fakePingone.js';
+import { startFakeGateway } from './fakeGateway.js';
+import { eventsOf } from '../src/runObs.js';
+import { llmConfig, llmCall, llmLoop } from '../src/llm.js';
+
+const KEY = 'test-normal-key-1111';
+const KEY_LIMITED = 'test-limited-key-2222';
+const MODEL = 'test-model-x';
+
+// The gateway's own limit reply as observed live on 2026-12-02 (headers and body). A relayed provider reply is assumed to carry anthropic-ratelimit-* headers (none has been seen).
+const GATEWAY_429 = { error: { message: 'rate limit exceeded', type: 'rate_limit_error', code: 'rate_limit_exceeded' } };
+const GATEWAY_429_HEADERS = { 'retry-after': '37', 'x-ratelimit-limit': '2', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '37' };
+
+// behaviour for the capped key: 'limits' (2 calls answer, the 3rd is 429), 'never' (it never limits), 'forbidden' (403 model not allowed), 'down' (no answer), 'unauthorized' (401)
+async function startFakeLlm({ behaviour = 'limits', normal = 'ok' } = {}) {
+  const seen = [];
+  let limitedCalls = 0;
+  const server = http.createServer((req, res) => {
+    let raw = ''; req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const auth = String(req.headers.authorization ?? ''); const key = auth.replace(/^Bearer /, '');
+      const body = raw ? JSON.parse(raw) : {};
+      seen.push({ url: req.url, key, model: body.model, maxTokens: body.max_tokens });
+      const json = (status, obj, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(obj)); };
+      const answer = () => json(200, { id: 'msg_1', model: body.model, content: [{ type: 'text', text: 'Use get_flight_status for UA502.' }], usage: { input_tokens: 21, output_tokens: 9 } });
+      if (key === KEY_LIMITED) {
+        limitedCalls += 1;
+        if (behaviour === 'down') { req.socket.destroy(); return; }
+        if (behaviour === 'unauthorized') return json(401, { error: 'invalid virtual key' });
+        if (behaviour === 'forbidden') return json(403, { error: `model "${body.model}" not allowed for this key` });
+        if (behaviour === 'provider-429') return json(429, { type: 'error', error: { type: 'rate_limit_error', message: 'upstream' } }, { 'retry-after': '5' });
+        if (behaviour === 'html-429') { res.writeHead(429, { 'content-type': 'text/html' }); res.end('<html>Too many requests</html>'); return; }
+        if (behaviour === 'empty-429') { res.writeHead(429); res.end(); return; }
+        if (behaviour === 'empty-200') return json(200, { id: 'm', content: [] });
+        if (behaviour === 'html-200') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html>login</html>'); return; }
+        if (behaviour === 'no-code-429') return json(429, { type: 'error', error: { type: 'rate_limit_error', message: 'upstream' } }, GATEWAY_429_HEADERS);
+        if (behaviour === 'relayed-429') return json(429, GATEWAY_429, { ...GATEWAY_429_HEADERS, 'anthropic-ratelimit-requests-remaining': '0' });
+        if (behaviour === 'no-gateway-headers-429') return json(429, GATEWAY_429, { 'retry-after': '5' });
+        if (behaviour === 'quota-left-429') return json(429, GATEWAY_429, { ...GATEWAY_429_HEADERS, 'x-ratelimit-remaining': '1' });
+        if (behaviour === 'limits' && limitedCalls > 2) return json(429, GATEWAY_429, GATEWAY_429_HEADERS);
+        return answer();
+      }
+      if (key === KEY) { if (normal === 'limited') return json(429, { error: 'tokens_rate_limit_exceeded' }, { 'retry-after': '9' }); if (normal === 'unauthorized') return json(401, { error: 'invalid virtual key' }); return answer(); }
+      return json(401, { error: 'invalid virtual key' });
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${server.address().port}/llm/anthropic`, seen, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) };
+}
+
+// env: which MA_LLM_* names the lab's env file carries
+async function withLlm(fn, { behaviour, normal, env: which = ['url', 'model', 'key', 'limited'] } = {}) {
+  const p1 = await startFakePingOne(); p1.state.full = { signin: 'ok', exchange: 'ok' };
+  const gw = await startFakeGateway({ behaviour: 'ok', isDelegated: (t) => p1.issued.delegated.has(t) });
+  const llm = await startFakeLlm({ behaviour, normal });
+  const lines = [];
+  if (which.includes('url')) lines.push(`MA_LLM_URL=${llm.url}`); if (which.includes('model')) lines.push(`MA_LLM_MODEL=${MODEL}`);
+  if (which.includes('key')) lines.push(`MA_LLM_KEY=${KEY}`); if (which.includes('limited')) lines.push(`MA_LLM_KEY_LIMITED=${KEY_LIMITED}`);
+  const envFile = path.join(os.tmpdir(), `ma-llm-test-${process.pid}-${Date.now()}.env`);
+  fs.writeFileSync(envFile, `${lines.join('\n')}\n`, { mode: 0o600 });
+  const was = process.env.MA_ENV_FILE; process.env.MA_ENV_FILE = envFile;   // liveSettingsFor() reads the process env
+  const real = createReal({ config: realConfig(fullSettingsFor(gw.url, { MA_GATEWAY_SCOPE: SCOPE, MA_AGENT_SCOPE: AGENT_SCOPE }), { MA_LIVE_TEST_BASE: p1.base }), missing: [], wanted: true });
+  try { await withServer((url) => fn(url, { llm, gw }), { env: { ALLOW_MOCK_SIGNIN: '1', MA_ENV_FILE: envFile }, real }); }
+  finally { await p1.close(); await gw.close(); await llm.close(); fs.rmSync(envFile, { force: true }); if (was === undefined) delete process.env.MA_ENV_FILE; else process.env.MA_ENV_FILE = was; }
+}
+const go = async (url, id) => {
+  await post(url, '/api/mode', { source: 'real' }); await post(url, '/api/signin', { password: DEMO_PASSWORD });
+  const r = await run(url, id, { vertical: 'banking' });
+  if (!r.body?.run) throw new Error(`run ${r.status} ${JSON.stringify(r.body).slice(0, 300)}`);
+  return r.body.run;
+};
+const kinds = (r) => r.hops.map((h) => h.kind);
+
+// ---- MA2 ----
+test('MA2 Real: one real call to the LLM route with the normal key gives an llm-plan hop before the tool call, and the key is never shown', async () => {
+  await withLlm(async (url, { llm }) => {
+    const r = await go(url, 'MA2');
+    const plan = r.hops.find((h) => h.kind === 'llm-plan');
+    assert.ok(plan, JSON.stringify(kinds(r))); assert.equal(plan.verdict, 'ok'); assert.equal(plan.source, 'real');
+    assert.equal(llm.seen.length, 1); assert.equal(llm.seen[0].key, KEY); assert.equal(llm.seen[0].model, MODEL); assert.ok(llm.seen[0].maxTokens <= 64, 'a few tokens only');
+    assert.match(llm.seen[0].url, /\/llm\/anthropic\/v1\/messages$/);
+    assert.match(plan.response.body.model, new RegExp(MODEL)); assert.ok(plan.response.body.usage);
+    assert.ok(kinds(r).indexOf('llm-plan') < kinds(r).indexOf('authorize-decision'), 'the model proposes, then policy decides');
+    assert.doesNotMatch(JSON.stringify(r), new RegExp(`${KEY}|${KEY_LIMITED}`), 'no key value anywhere in the run');
+  });
+});
+
+test('MA2 Real: a refused or unreachable LLM call is said as it was (not-run with the reason), and the tool call still runs', async () => {
+  await withLlm(async (url) => {
+    const r = await go(url, 'MA2');
+    const plan = r.hops.find((h) => h.kind === 'llm-plan');
+    assert.equal(plan.verdict, 'skip'); assert.equal(plan.source, 'not-run'); assert.match(plan.note, /HTTP 401/);
+    assert.ok(kinds(r).includes('authorize-decision'), 'the MCP call is unaffected');
+  }, { normal: 'unauthorized' });
+});
+
+test('MA2 Real: with no MA_LLM_* settings there is no LLM call and the run is as before', async () => {
+  await withLlm(async (url, { llm }) => {
+    const r = await go(url, 'MA2');
+    assert.equal(llm.seen.length, 0); assert.ok(!kinds(r).includes('llm-plan'));
+  }, { env: [] });
+});
+
+// ---- MA3 ----
+test('MA3 Real: a short loop on the capped key shows calls answered, then the gateway\'s own 429 with its reason and retry-after, and stops there', async () => {
+  await withLlm(async (url, { llm }) => {
+    const r = await go(url, 'MA3');
+    const calls = r.hops.filter((h) => h.kind === 'llm-call');
+    assert.deepEqual(calls.map((h) => h.verdict), ['ok', 'ok', 'deny'], JSON.stringify(kinds(r)));
+    assert.equal(llm.seen.length, 3, 'no runaway: the loop stops at the first refusal'); assert.ok(llm.seen.every((s) => s.key === KEY_LIMITED), 'only the capped key is used');
+    const refused = calls[2];
+    assert.equal(refused.source, 'real'); assert.match(refused.decision_reason, /HTTP 429, rate_limit_exceeded$/); assert.match(refused.note, /retry.after 37/i);
+    assert.equal(refused.response.status, 429); assert.match(refused.response.body.error, /HTTP 429, rate_limit_exceeded$/);   // the shape the recorder keeps
+    assert.ok(calls.indexOf(refused) > 0 && calls[0].n < refused.n, 'allowed before refused');
+    assert.doesNotMatch(JSON.stringify(r), new RegExp(`${KEY}|${KEY_LIMITED}`));
+  });
+});
+
+test('MA3 Real: a key that never limits is said so: every call allowed, no refusal invented, and the loop is bounded', async () => {
+  await withLlm(async (url, { llm }) => {
+    const r = await go(url, 'MA3');
+    const calls = r.hops.filter((h) => h.kind === 'llm-call');
+    assert.ok(calls.length >= 3 && calls.length <= 5, `bounded loop, got ${calls.length}`); assert.ok(calls.every((h) => h.verdict === 'ok'));
+    assert.equal(llm.seen.length, calls.length);
+  }, { behaviour: 'never' });
+});
+
+for (const [behaviour, note] of [['forbidden', /HTTP 403.*not a rate or budget refusal/], ['unauthorized', /HTTP 401.*not a rate or budget refusal/], ['down', /got no answer/]]) {
+  test(`MA3 Real: ${behaviour} on the capped key is not the claim: a skipped hop with the reason, nothing recorded as refused`, async () => {
+    await withLlm(async (url, { llm }) => {
+      const r = await go(url, 'MA3');
+      const calls = r.hops.filter((h) => h.kind === 'llm-call');
+      assert.equal(calls.length, 1, 'the loop stops at the first call that is not an answer'); assert.equal(llm.seen.length, 1);
+      assert.equal(calls[0].verdict, 'skip'); assert.equal(calls[0].source, 'not-run'); assert.match(calls[0].note, note); assert.equal(calls[0].decision_reason, undefined);
+      assert.ok(!r.hops.some((h) => h.verdict === 'deny'));
+    }, { behaviour });
+  });
+}
+
+test('MA3 Real: without the capped key the run is the generic MCP run as before (no LLM call)', async () => {
+  await withLlm(async (url, { llm }) => {
+    const r = await go(url, 'MA3');
+    assert.equal(llm.seen.length, 0); assert.ok(!kinds(r).includes('llm-call')); assert.ok(kinds(r).includes('authorize-decision'));
+  }, { env: ['url', 'model', 'key'] });
+});
+
+test('the Real run receipt has rows for the LLM hops: an allowed answer, a refused call, and nothing for a skipped one', () => {
+  const base = { mode: 'live', tokens: [] };
+  const ev = eventsOf({ ...base, hops: [
+    { n: 5, kind: 'llm-plan', verdict: 'ok', source: 'real', response: { status: 200, body: { model: MODEL } } },
+    { n: 6, kind: 'llm-call', verdict: 'ok', source: 'real', response: { status: 200, body: { model: MODEL } } },
+    { n: 7, kind: 'llm-call', verdict: 'deny', source: 'real', decision_reason: 'the gateway refused it: HTTP 429, tokens_rate_limit_exceeded', response: { status: 429, body: { error: 'x' } } },
+    { n: 8, kind: 'llm-call', verdict: 'skip', source: 'not-run', note: 'x' },
+  ] });
+  const llmRows = ev.filter((e) => /LLM/.test(e.message));
+  assert.equal(llmRows.length, 3, JSON.stringify(ev.map((e) => e.message)));
+  assert.deepEqual(llmRows.map((e) => e.outcome), ['allowed', 'allowed', 'refused']); assert.ok(llmRows.every((e) => !/mock/i.test(e.product)));
+  assert.match(llmRows[2].message, /HTTP 429/);
+});
+
+// ---- the review of 2026-12-01: only the gateway's own 429 is a refusal ----
+for (const [behaviour, why] of [['provider-429', "the upstream provider's rate_limit_error relayed through the gateway"], ['html-429', 'a proxy or ingress 429 with an HTML body'], ['empty-429', 'a bare 429 with no body'], ['relayed-429', 'a 429 that carries the provider\'s own rate-limit headers'], ['no-gateway-headers-429', 'the same body without the gateway\'s rate-limit headers'], ['quota-left-429', 'a 429 while the gateway says calls are left'], ['no-code-429', 'a 429 with the gateway\'s headers but no limit code in the body']]) {
+  test(`MA3 Real: ${why} is not the gateway refusing the key's limit: skipped with the reason, never a deny`, async () => {
+    await withLlm(async (url) => {
+      const calls = (await go(url, 'MA3')).hops.filter((h) => h.kind === 'llm-call');
+      assert.equal(calls.length, 1); assert.equal(calls[0].verdict, 'skip', JSON.stringify(calls[0])); assert.equal(calls[0].source, 'not-run');
+      assert.match(calls[0].note, /HTTP 429.*not the gateway's own limit/); assert.equal(calls[0].decision_reason, undefined);
+    }, { behaviour });
+  });
+}
+for (const [behaviour, why] of [['empty-200', 'a 200 with no model answer'], ['html-200', 'a 200 HTML page']]) {
+  test(`MA3 Real: ${why} is not an answered call`, async () => {
+    await withLlm(async (url) => {
+      const calls = (await go(url, 'MA3')).hops.filter((h) => h.kind === 'llm-call');
+      assert.equal(calls.length, 1); assert.equal(calls[0].verdict, 'skip'); assert.match(calls[0].note, /not a rate or budget refusal|no model answer/);
+    }, { behaviour });
+  });
+}
+test('MA2 Real: a 429 on the normal key is a skipped llm-plan hop, never an allowed one', async () => {
+  await withLlm(async (url) => {
+    const plan = (await go(url, 'MA2')).hops.find((h) => h.kind === 'llm-plan');
+    assert.equal(plan.verdict, 'skip'); assert.match(plan.note, /HTTP 429/);
+  }, { normal: 'limited' });
+});
+test('MA3 Real: when the loop did not complete, the agent-reply hop is not-run (a failed Real hop never reads as a reply)', async () => {
+  await withLlm(async (url) => {
+    const r = await go(url, 'MA3');
+    const reply = r.hops.find((h) => h.kind === 'agent-reply');
+    assert.equal(reply.verdict, 'skip'); assert.equal(reply.source, 'not-run');
+  }, { behaviour: 'forbidden' });
+});
+
+test('llmCall: the limit reply counts only with status 429; the earlier token-limit code is still read', async () => {
+  const cfg = { url: 'http://127.0.0.1:9', model: MODEL };
+  const reply = (status, body, headers = {}) => llmCall(async () => new Response(JSON.stringify(body), { status, headers }), cfg, KEY);
+  assert.equal((await reply(429, GATEWAY_429, GATEWAY_429_HEADERS)).kind, 'limited');
+  assert.equal((await reply(503, GATEWAY_429, GATEWAY_429_HEADERS)).kind, 'other');
+  assert.deepEqual((await reply(429, { error: 'tokens_rate_limit_exceeded' })), { kind: 'limited', status: 429, code: 'tokens_rate_limit_exceeded', retryAfter: null });
+});
+
+test('llmCall: a fetch error that echoes the key never puts the key in the result', async () => {
+  const cfg = llmConfig({ MA_LLM_URL: 'https://gw.example/llm/anthropic', MA_LLM_MODEL: MODEL, MA_LLM_KEY: KEY, MA_LLM_KEY_LIMITED: KEY_LIMITED });
+  const leaky = async () => { throw Object.assign(new TypeError(`Headers.append: "Bearer ${KEY_LIMITED}" is an invalid header value`), { cause: { code: 'ERR_INVALID_CHAR' } }); };
+  const r = await llmCall(leaky, cfg, KEY_LIMITED);
+  assert.equal(r.kind, 'none'); assert.doesNotMatch(JSON.stringify(r), new RegExp(KEY_LIMITED)); assert.match(r.error, /TypeError|ERR_INVALID_CHAR/);
+  const hops = await llmLoop(leaky, cfg); assert.doesNotMatch(JSON.stringify(hops), new RegExp(`${KEY}|${KEY_LIMITED}`));
+});
+test('llmConfig: the two keys must differ (neither is used if they are the same), and the URL carries no credentials, query or fragment', () => {
+  const base = { MA_LLM_URL: 'https://gw.example/llm/anthropic', MA_LLM_MODEL: MODEL, MA_LLM_KEY: KEY, MA_LLM_KEY_LIMITED: KEY_LIMITED };
+  assert.equal(llmConfig(base).ok, true); assert.equal(llmConfig(base).limitedOk, true);
+  const same = llmConfig({ ...base, MA_LLM_KEY_LIMITED: KEY }); assert.equal(same.ok, false); assert.equal(same.limitedOk, false); assert.match(same.problem, /same value/);
+  for (const bad of ['https://user:pw@gw.example/llm/anthropic', 'https://gw.example/llm/anthropic?token=1', 'https://gw.example/llm/anthropic#x', 'http://gw.example/llm/anthropic']) assert.equal(llmConfig({ ...base, MA_LLM_URL: bad }).ok, false, bad);
+  assert.equal(llmConfig({ ...base, MA_LLM_KEY: '' }).ok, false);
+});
+test('llmCall: the model shown is the one the gateway named, never the configured one', async () => {
+  const cfg = llmConfig({ MA_LLM_URL: 'https://gw.example/llm/anthropic', MA_LLM_MODEL: MODEL, MA_LLM_KEY: KEY });
+  const noModel = async () => new Response(JSON.stringify({ content: [{ type: 'text', text: 'hi' }], usage: {} }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const r = await llmCall(noModel, cfg, KEY); assert.equal(r.kind, 'answer'); assert.equal(r.model, null);
+});
+
+test('the Real LLM hops carry their own explanation: the vendored catalog text for llm-plan says the model is a scripted mock, which is false for a real call', async () => {
+  await withLlm(async (url) => {
+    const plan = (await go(url, 'MA2')).hops.find((h) => h.kind === 'llm-plan');
+    assert.equal(plan.verdict, 'ok'); assert.doesNotMatch(JSON.stringify([plan.title, plan.fact, plan.spec]), /mock|scripted/i); assert.match(plan.spec.why, /real call/i);
+  });
+  await withLlm(async (url) => {
+    const calls = (await go(url, 'MA3')).hops.filter((h) => h.kind === 'llm-call');
+    assert.ok(calls.length >= 3);
+    for (const h of calls) { assert.notEqual(h.title, 'llm-call', 'a readable title, not the raw kind'); assert.ok(h.spec?.why, 'an explanation'); assert.doesNotMatch(JSON.stringify([h.title, h.fact, h.spec]), /mock|scripted/i); }
+  });
+});
+
+test('a skipped (not-run) Real LLM hop carries its own explanation too, never the catalog\'s "scripted mock" text or a raw kind', async () => {
+  await withLlm(async (url) => {
+    const plan = (await go(url, 'MA2')).hops.find((h) => h.kind === 'llm-plan');
+    assert.equal(plan.verdict, 'skip'); assert.doesNotMatch(JSON.stringify([plan.title, plan.fact, plan.spec]), /mock|scripted/i); assert.ok(plan.spec?.why);
+  }, { normal: 'unauthorized' });
+  await withLlm(async (url) => {
+    const call = (await go(url, 'MA3')).hops.find((h) => h.kind === 'llm-call');
+    assert.equal(call.verdict, 'skip'); assert.notEqual(call.title, 'llm-call'); assert.ok(call.spec?.why);
+  }, { behaviour: 'forbidden' });
+});
+test('llmCall: an oversized answer is not read whole and is not an answer', async () => {
+  const cfg = llmConfig({ MA_LLM_URL: 'https://gw.example/llm/anthropic', MA_LLM_MODEL: MODEL, MA_LLM_KEY: KEY });
+  const huge = async () => new Response('x'.repeat(2_000_000), { status: 200, headers: { 'content-type': 'application/json', 'content-length': '2000000' } });
+  const r = await llmCall(huge, cfg, KEY); assert.notEqual(r.kind, 'answer');
+  const bigBody = async () => new Response(JSON.stringify({ model: 'm', content: [{ type: 'text', text: 'y'.repeat(500_000) }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  assert.notEqual((await llmCall(bigBody, cfg, KEY)).kind, 'answer', 'a body past the cap is cut, cannot parse, and is not an answer');
+});

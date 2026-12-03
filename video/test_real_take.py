@@ -67,9 +67,12 @@ class SceneClaims(unittest.TestCase):
     def test_a_permit_scene_is_met_unless_something_was_refused(self):
         self.assertTrue(claims.check("MA1", self.PERMIT)[0]); self.assertFalse(claims.check("MA1", self.DENY)[0])
     def test_the_refusal_scene_needs_a_refusal_with_a_reason(self):
-        self.assertTrue(claims.check("MA3", self.DENY)[0])
-        met, expected, saw = claims.check("MA3", self.PERMIT)
+        self.assertTrue(claims.check("MA7", self.DENY)[0])   # MA7: a refusal that names its reason (the generic gateway or Authorize deny)
+        met, expected, saw = claims.check("MA7", self.PERMIT)
         self.assertFalse(met); self.assertIn("refusal", expected); self.assertIn("allowed", saw)
+        # MA3 (2026-12-01) is the LLM loop's own refusal: a generic gateway or Authorize deny, even with a reason, is not its claim
+        met, expected, saw = claims.check("MA3", self.DENY)
+        self.assertFalse(met); self.assertIn("llm-call", expected); self.assertIn("no llm-call hop", saw)
         self.assertFalse(claims.check("MA3", [hop(2, "gateway-check", verdict="deny")])[0])   # a refusal with no named reason is not the claim
     def test_the_approval_scene_needs_a_hold_hop(self):
         self.assertFalse(claims.check("MA6", self.PERMIT)[0])
@@ -110,6 +113,35 @@ class A2aClaims(unittest.TestCase):
         self.assertFalse(claims.check("MA4", [self.ANSWER, dict(self.REFUSED, verdict="skip")])[0])
         met, _, saw = claims.check("MA4", [self.ANSWER, dict(self.REFUSED, verdict="ok", decision_reason=None)])
         self.assertFalse(met)
+
+class LlmClaims(unittest.TestCase):
+    """MA3 (2026-12-01): "a refusal that names its reason" rests on the Real LLM loop: the gateway's own 429 on the capped key. MA2: its llm-plan hop must be a real, answered call."""
+    OK = lambda n: hop(n, "llm-call", verdict="ok", source="real")
+    DENY = hop(3, "llm-call", verdict="deny", source="real", decision_reason="the gateway refused it: HTTP 429, tokens_rate_limit_exceeded")
+    def test_calls_answered_then_the_gateways_429_is_the_claim(self):
+        met, expected, saw = claims.check("MA3", [hop(1, "llm-call", source="real"), hop(2, "llm-call", source="real"), self.DENY])
+        self.assertTrue(met, saw)
+    def test_no_refusal_or_no_reason_or_a_skip_or_a_mock_hop_is_not_the_claim(self):
+        self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), hop(2, "llm-call", source="real")])[0])
+        self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), dict(self.DENY, decision_reason=None)])[0])
+        self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), dict(self.DENY, verdict="skip", source="not-run")])[0])
+        self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), dict(self.DENY, source="mock")])[0])
+    def test_a_refusal_on_the_first_call_is_not_answered_then_refused(self):
+        met, _, saw = claims.check("MA3", [dict(self.DENY, n=1)])
+        self.assertFalse(met); self.assertIn("no answered call before it", saw)
+    def test_a_generic_deny_with_a_reason_does_not_meet_ma3_even_beside_answered_llm_calls_of_the_wrong_kind(self):
+        generic = [hop(2, "gateway-check", verdict="deny", decision_reason="rate_limited")]
+        self.assertFalse(claims.check("MA3", generic)[0])
+        self.assertFalse(claims.check("MA3", [hop(1, "llm-plan", source="real")] + generic)[0])
+    def test_the_recorders_projection_keeps_the_reason(self):
+        raw = {"n": 3, "kind": "llm-call", "verdict": "deny", "source": "real", "decision_reason": "x", "response": {"status": 429, "body": {"error": "the gateway refused it: HTTP 429, tokens_rate_limit_exceeded"}}}
+        ok = {"n": 2, "kind": "llm-call", "verdict": "ok", "source": "real", "response": {"status": 200, "body": {"model": "m"}}}
+        self.assertTrue(claims.check("MA3", [proof_inputs.compact_hop(ok), proof_inputs.compact_hop(raw)])[0])
+    def test_ma2_needs_a_real_answered_llm_plan_hop_not_a_skipped_one(self):
+        chain = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(9, "agent-reply")]
+        self.assertTrue(claims.check("MA2", chain + [hop(3, "llm-plan", source="real")])[0])
+        self.assertFalse(claims.check("MA2", chain + [hop(3, "llm-plan", verdict="skip", source="not-run")])[0])
+        self.assertFalse(claims.check("MA2", chain + [hop(3, "llm-plan", source="mock")])[0], "a Mock llm-plan never backs a Real caption")
 
 class SceneHops(unittest.TestCase):
     CHAIN = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(9, "agent-reply")]

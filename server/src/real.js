@@ -25,6 +25,7 @@ import { cibaConfigured } from './ciba.js';
 import { liveSettingsFor } from './settings.js';
 import { listKeys as listRegistryKeys, registryConfig } from './registry.js';
 import { a2aConfig, refusedCall, sseBlocks } from './a2a.js';
+import { llmConfig, llmCall, llmPlanHop, llmLoop } from './llm.js';
 import { siemConfig, findEvidence, SIEM_INDEX } from './siem.js';
 import { situationOf } from './situations.js';
 import { cleanFree } from './credentials.js';
@@ -185,6 +186,13 @@ async function cibaPoll({ envId, clientId, clientSecret, authReqId, fetchImpl, t
   return { ok: r.ok, error: r.ok ? null : (j.error ?? `HTTP ${r.status}`), tokens: r.ok ? j : null };
 }
 
+// The vendored hop catalog (shared hop-detail, edit the shared copy first) describes llm-plan as "a scripted intent match (mock)", which is true for the Mock engine and false for a
+// real call, and has no entry for llm-call. A REAL hop of these two kinds carries its own explanation here until the shared catalog has real wording.
+const REAL_HOP_TEXT = {
+  'llm-plan': { title: 'Agent: LLM plan (real call)', fact: 'a real model proposes a tool', spec: { none: true, why: 'The agent asks a real model, through the Privilege AI gateway and a virtual key, which tool to call. It never sees or holds an OAuth token: the model proposes, policy decides. This is a real call to the gateway, so its status, model and token usage are the gateway\'s.', failure: 'Treating the model\'s choice as permission. A prompt can steer any model, so the decision has to come from the policy and the gateway, not from the plan.' } },
+  'llm-call': { title: 'LLM call through the gateway (real)', fact: 'the gateway answered, or refused the key\'s limit', spec: { none: true, why: 'A real call to the Privilege AI gateway\'s LLM route with the capped virtual key. The key carries its own rate limit; when the limit is reached the gateway refuses the call itself, with its own status and reason, before any model is asked. An answered call is allowed; a refusal is shown only when the gateway sent one.', failure: 'Limiting spend in the agent\'s own code. A runaway loop is stopped at the gateway, per key, so the limit holds whatever the agent does.' } },
+};
+
 export function createReal({ config = { problem: 'not configured' }, missing = FULL_REQUIRED, wanted = false, fetchImpl = (...a) => globalThis.fetch(...a), timeoutMs = TIMEOUT_MS, maxBytes = MAX_BODY_BYTES, now = Date.now, gatewayFetch } = {}) {
   const configured = () => !config.problem;
   const sessions = new Map(); // workspace id -> { accessToken, claims, idClaims, expiresAt, steps }
@@ -292,7 +300,8 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
   const runEnvelope = ({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome, reply, gatewayTrace, extra = {} }) => ({
         schema: 'meridian-air-run/1', mode: 'live', kind: 'real', useCase: { id: uc.id, track: uc.track, title: uc.title, maturity: uc.maturity, flag: uc.flag }, vertical,
         expectedOutcome: uc.expectedOutcome, real: { level: 'full', tool }, labSimulated: false, computed: false, persona: null, outcome, matchesExpected: null, reply, gatewayTrace,
-        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); return shortTitle ? { ...e, title: shortTitle } : e; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
+        // REAL_HOP_TEXT applies to a real hop and a skipped (not-run) one of these kinds; a Mock hop keeps the catalog text.
+        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); const own = h.source !== 'mock' ? REAL_HOP_TEXT[h.kind] : null; const t = own ? { ...e, ...own } : e; return shortTitle ? { ...t, title: shortTitle } : t; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
         narration: reply?.text ?? '', ...extra });
 
   // One Real run of a use case the gate let through. session: the workspace's sign-in. Never throws for a refusal by PingOne or the gateway (those
@@ -433,6 +442,23 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           response: { reply: replyText } });
         const env4 = runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: 'REAL_PERMIT', reply: { who: 'Agent', text: replyText ?? 'The partner agent answered (see the hops).' }, gatewayTrace: [] });
         return env4;
+      }
+      // MA3's Real path (owner, 2026-12-01): "budgets and rate limits" is the Privilege LLM key's own limit. With the capped key configured (MA_LLM_KEY_LIMITED, a deliberately low RPM) the lab
+      // sends a short bounded loop of real LLM calls through the Privilege AI gateway and records what the gateway answered; the refusal hop exists only when the gateway answered 429. Without
+      // the capped key this scene runs the generic MCP path as before (and its LLM-loop claim, video/claims.py, stays unmet, so a Real take is refused: a generic gateway deny never meets it).
+      if (uc.id === 'MA3') {
+        const lcfg = llmConfig(liveSettingsFor());
+        if (lcfg.ok && lcfg.limitedOk) {
+          const loop = await llmLoop(fetchImpl, lcfg);
+          for (const h of loop) push({ from: 'agent', to: 'llm', traceparent: tp(), ...h });
+          const refusedAt = loop.findIndex((h) => h.verdict === 'deny');
+          const stopped = loop.find((h) => h.verdict === 'skip');
+          const text = refusedAt >= 0 ? `The gateway answered ${refusedAt} call${refusedAt === 1 ? '' : 's'} and refused call ${refusedAt + 1}: ${loop[refusedAt].decision_reason}.`
+            : stopped ? `The LLM call did not complete: ${stopped.note}` : `The gateway answered all ${loop.length} calls; the capped key did not limit.`;
+          // A failed Real hop leaves the agent-reply not-run (the lab's never-repeat note): the reply is a hop only when the loop ended in an answer or the gateway's refusal.
+          push(stopped ? { kind: 'agent-reply', label: 'Agent reply: not written, the loop did not complete', from: 'agent', to: 'page', verdict: 'skip', source: 'not-run', traceparent: tp(), note: text } : { kind: 'agent-reply', label: 'Agent reply: what the gateway answered to the loop', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(), response: { reply: text } });
+          return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: refusedAt >= 0 ? 'REAL_DENY' : stopped ? 'REAL_TOOL_ERROR' : 'REAL_PERMIT', reply: { who: 'Agent', text }, gatewayTrace: [] });
+        }
       }
       // MA5's Real path: the badge is the owner's Privilege Agent Registry, read live over the local
       // console API. The hops show the read and the badge fields (name, scopes, custodian, expiry —
@@ -596,6 +622,12 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
     // MA11's SIEM marker rides in the first string tool argument on the Real path too: the gateway logs the
     // arguments it forwarded, its verdict streams to the SIEM, and the lab's read-only search then matches by marker.
     if (uc.id === 'MA11' && traceId) args.marker = `meridian-air-${String(traceId).replace(/[^0-9a-f]/gi, '').slice(0, 12)}`;
+    // MA2's llm-plan hop (owner, 2026-12-01): when the LLM route is configured, one real call with the normal key; "the model proposes, policy decides", so it comes before the tool call.
+    // A refused or unreachable LLM call is said as it was (a not-run hop with the reason) and the tool call still runs.
+    if (uc.id === 'MA2') {
+      const lcfg = llmConfig(liveSettingsFor());
+      if (lcfg.ok) push({ from: 'agent', to: 'llm', traceparent: tp(), ...llmPlanHop(await llmCall(fetchImpl, lcfg, lcfg.key), lcfg) });
+    }
     const call = pre ? null : await gs.callTool(tool, args);
     if (call) { calls.push(call); seen.push({ title: `tools/call ${tool}`, call }); }
     const last = call ?? pre;
