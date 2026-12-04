@@ -68,6 +68,7 @@ def check(scene, hops):
         elif not deny: saw = "calls answered, none refused"
         elif not reasoned: saw = "a refusal with no reason on the record"
         elif not ok or min(h.get("n") or 0 for h in ok) >= min(h.get("n") or 0 for h in reasoned): saw = "a refusal with no answered call before it"
+        elif len(ok) != 2: saw = f"{len(ok)} answered call(s) before the refusal, not the two the wording states"
         else: saw = "answered calls, then a refusal with a reason"
         met = saw == "answered calls, then a refusal with a reason"
         return met, SAYS["llm_loop"], saw

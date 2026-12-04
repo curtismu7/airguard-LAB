@@ -129,8 +129,9 @@ function realEvents(run) {
       case 'personal-agent-lookup': if (h.to === 'registry') add('privilege', 'registry', h.verdict === 'ok' ? 'allowed' : 'info', h.verdict === 'ok' ? 'The Agent Registry answered the read (console API)' : 'The Agent Registry gave no usable answer', 'Agent Registry (API response)'); break;
       case 'a2a-protocol-message': if (h.verdict === 'ok') add('gateway', 'a2a', 'allowed', 'The partner agent answered through the gateway', 'Agent Gateway (API response)'); else if (h.verdict === 'deny') add('gateway', 'a2a', 'info', 'The partner agent call did not complete', 'Agent Gateway (API response)'); break;
       case 'llm-plan': case 'llm-call': {   // MA2's plan call and MA3's loop: real calls to the Privilege AI gateway's LLM route; a skipped (not-run) hop is not a row
-        if (h.verdict === 'deny') add('gateway', 'llm', 'refused', `The Privilege AI gateway refused the LLM call (${text(h.decision_reason, 120)})`, 'Privilege AI gateway (API response)');
-        else if (h.verdict === 'ok') add('gateway', 'llm', 'allowed', `The Privilege AI gateway answered the LLM call (${text(obj(h.response?.body).model, 60) || 'model not named'})`, 'Privilege AI gateway (API response)');
+        // Under the Privilege layer: it is the Privilege AI gateway that answered (the gateway layer is the Agent Gateway's).
+        if (h.verdict === 'deny') add('privilege', 'llm', 'refused', `The Privilege AI gateway refused the LLM call (${text(h.decision_reason, 120)})`, 'Privilege AI gateway (API response)');
+        else if (h.verdict === 'ok') add('privilege', 'llm', 'allowed', `The Privilege AI gateway answered the LLM call (${text(obj(h.response?.body).model, 60) || 'model not named'})`, 'Privilege AI gateway (API response)');
         break;
       }
       case 'a2a-mismatch-probe':   // MA4's refused call: a real second call with an invalid credential; only a hop that really ran is a row (a skipped one is not-run)
@@ -149,12 +150,13 @@ export const eventsOf = (run) => (run?.mode === 'live' ? realEvents(run) : mockE
 export function reasonFor(layer, run, real, ranKinds) {
   if (run?.kind === 'guided') return 'A guided page: the lab opens the product\'s own page and ran nothing, so no layer made a decision.';
   const stopped = (run.hops || []).some((h) => h.verdict === 'deny') && !ranKinds.has('tool-dispatched');
+  const modelOnly = (ranKinds.has('llm-call') || ranKinds.has('llm-plan')) && !ranKinds.has('gateway-check');
   const tail = {
     person: 'No sign-in or approval step answered on this run.',
     agent: 'No token exchange answered on this run.',
     authorize: 'No Authorize decision on this run (this use case has none, or the run was stopped before it).',
     privilege: 'No Privilege step (AI Guard, Agent Registry, credential broker) answered on this run.',
-    gateway: 'The gateway gave no answer on this run.',
+    gateway: modelOnly ? 'The Agent Gateway was not called on this run (the model calls are in the Privilege rows).' : 'The gateway gave no answer on this run.',
     resource: stopped ? 'The tool server was never reached: the call was stopped earlier.' : 'No tool call reached the resource server on this run.',
   }[layer];
   return real ? `This lab reads no product logs, so nothing here is logged. ${tail}` : `The mock produced no event for this layer. ${tail}`;

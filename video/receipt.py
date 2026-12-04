@@ -4,6 +4,7 @@ One line per chosen row, in the format the shared overlay's receipt style reads:
 This lab reads no product log, so a `logged` row cannot occur in its records; if one ever did it is shown as logged, because the record says so.
 A row with no time (a not-logged layer) takes the start of its run's window (the earliest time the same run's other rows carry); a run with no timed row at all contributes nothing and is counted in `left_out`.
 """
+import claims
 import re
 
 LAYER = {"person": "Person", "agent": "Agent", "authorize": "Authorize", "privilege": "Privilege", "gateway": "Gateway", "resource": "Resource"}
@@ -35,12 +36,16 @@ def scene_lines(rec, limit):
     def score(item):
         rank, i, r = item; lay = r.get("layer")
         if rank == 0: return 0
-        if r.get("origin") != "not-logged" and rank == 1 and lay in ("authorize", "gateway", "resource"): return 1
+        if r.get("origin") != "not-logged" and rank == 1 and lay in ("authorize", "gateway", "resource", "privilege"): return 1
         if r.get("origin") == "not-logged": return 2
         return 3 if rank == 1 else 4
     pick = sorted(best.values(), key=lambda it: (score(it), it[1]))[:limit]
     pick.sort(key=lambda it: it[1])
     return [f'{hhmmss(r) or start}  {r.get("label") or LAYER.get(r.get("layer"), r.get("layer") or "run")}  [{TAG.get(r.get("origin"), r.get("origin"))}]  {cut(r["message"])}' for _, _, r in pick], 0
+
+def permitted_scene(scenes):
+    """The scene whose record fills the receipt's permitted column: the first one the take walks that claims an allowed call."""
+    return next((s for s in scenes if claims.CLAIMS.get(s) == "permit"), "MA1")
 
 def receipt_lines(obs, permitted="MA1", refused="MA3", limit=7):
     """(lines_for_column_a, lines_for_column_b, left_out). The permitted scene gets the larger share of the limit, the refused one the rest."""

@@ -2,7 +2,7 @@
 Run: python3 -m unittest test_real_take  (from video/). The wording test runs the lab's own captions parser (node) over the real captions.md."""
 import json, os, subprocess, sys, unittest
 sys.path.insert(0, os.path.dirname(__file__))
-import captions, claims, lengths, proof_inputs
+import captions, claims, lengths, proof_inputs, receipt
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -136,6 +136,9 @@ class LlmClaims(unittest.TestCase):
         self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), dict(self.DENY, decision_reason=None)])[0])
         self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), dict(self.DENY, verdict="skip", source="not-run")])[0])
         self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), dict(self.DENY, source="mock")])[0])
+    def test_the_wording_says_two_answered_so_one_or_three_answered_is_not_the_claim(self):
+        self.assertFalse(claims.check("MA3", [hop(1, "llm-call", source="real"), dict(self.DENY, n=2)])[0])
+        self.assertFalse(claims.check("MA3", [hop(n, "llm-call", source="real") for n in (1, 2, 3)] + [dict(self.DENY, n=4)])[0])
     def test_a_refusal_on_the_first_call_is_not_answered_then_refused(self):
         met, _, saw = claims.check("MA3", [dict(self.DENY, n=1)])
         self.assertFalse(met); self.assertIn("no answered call before it", saw)
@@ -146,7 +149,7 @@ class LlmClaims(unittest.TestCase):
     def test_the_recorders_projection_keeps_the_reason(self):
         raw = {"n": 3, "kind": "llm-call", "verdict": "deny", "source": "real", "decision_reason": "x", "response": {"status": 429, "body": {"error": "the gateway refused it: HTTP 429, tokens_rate_limit_exceeded"}}}
         ok = {"n": 2, "kind": "llm-call", "verdict": "ok", "source": "real", "response": {"status": 200, "body": {"model": "m"}}}
-        self.assertTrue(claims.check("MA3", [proof_inputs.compact_hop(ok), proof_inputs.compact_hop(raw)])[0])
+        self.assertTrue(claims.check("MA3", [proof_inputs.compact_hop(dict(ok, n=1)), proof_inputs.compact_hop(dict(ok, n=2)), proof_inputs.compact_hop(raw)])[0])
     def test_ma2_needs_a_real_answered_llm_plan_hop_not_a_skipped_one(self):
         chain = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(7, "tool-dispatched"), hop(9, "agent-reply")]
         self.assertTrue(claims.check("MA2", chain + [hop(3, "llm-plan", source="real")])[0])
@@ -177,14 +180,20 @@ class SceneHops(unittest.TestCase):
         self.assertIn("MA8", claims.UNCHECKED); self.assertIn("MA11", claims.UNCHECKED)
         self.assertTrue(claims.check("MA8", self.CHAIN)[0])
 
+class ReceiptScenes(unittest.TestCase):
+    def test_the_receipts_permitted_column_is_the_first_permit_scene_the_take_walks(self):
+        self.assertEqual(receipt.permitted_scene(["MA2", "MA3"]), "MA2")
+        self.assertEqual(receipt.permitted_scene(["MA1", "MA2", "MA3"]), "MA1")
+        self.assertEqual(receipt.permitted_scene(["MA3"]), "MA1")   # none: the old default, and the column stays empty rather than showing a refusal as permitted
+
 class RealRecipe(unittest.TestCase):
     def test_mock_walks_the_mock_scenes_and_real_may_walk_its_own(self):
         self.assertEqual(lengths.scenes_for("short", False), lengths.RECIPES["short"]["scenes"])
         self.assertEqual(lengths.scenes_for("short", True), lengths.RECIPES["short"].get("scenes_real") or lengths.RECIPES["short"]["scenes"])
     def test_the_real_short_cut_walks_only_scenes_whose_captions_a_real_run_can_back(self):
-        self.assertEqual(lengths.scenes_for("short", True), ["MA1", "MA10"])
+        self.assertEqual(lengths.scenes_for("short", True), ["MA2", "MA3"])   # both use Privilege in Real and both have met their claims live; MA10 is parked
         for uc in lengths.scenes_for("short", True):
-            self.assertNotIn(uc, claims.UNCHECKED); self.assertIn(claims.CLAIMS[uc], ("permit",))   # a permit scene, not a refusal or a hold the tenant does not produce
+            self.assertNotIn(uc, claims.UNCHECKED); self.assertIn(claims.CLAIMS[uc], ("permit", "llm_loop"))   # an allowed call, and the capped key's own refusal
         self.assertEqual(lengths.speed_for("short", False), "faster"); self.assertEqual(lengths.speed_for("short", True), lengths.RECIPES["short"].get("speed_real") or "faster")
     def test_every_real_scene_is_in_the_catalog_and_has_a_claim(self):
         for name in lengths.RECIPES:

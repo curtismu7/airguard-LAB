@@ -77,8 +77,8 @@ const skip = (label, note) => ({ kind: null, label, verdict: 'skip', source: 'no
 
 // MA2's hop: the model's plan, from one answered call.
 export function llmPlanHop(r, cfg) {
-  const label = `LLM plan: the model proposes the tool, through the Privilege AI gateway (key ${LLM_KEY_NAME})`;
-  if (r.kind === 'answer') return { kind: 'llm-plan', label, verdict: 'ok', request: shown(cfg, LLM_KEY_NAME), response: { status: 200, body: { model: r.model, usage: r.usage } }, note: `the model proposes, policy decides; it never sees a token. It said: ${r.preview}` };
+  const label = `LLM call: a flight question, through the Privilege AI gateway (key ${LLM_KEY_NAME})`;
+  if (r.kind === 'answer') return { kind: 'llm-plan', label, verdict: 'ok', request: shown(cfg, LLM_KEY_NAME), response: { status: 200, body: { model: r.model, usage: r.usage } }, note: `the tool call that follows is fixed by the lab; the model's answer is only shown, and it never sees a token. It said: ${r.preview}` };
   return { ...skip(label, r.kind === 'none' ? `the LLM call got no answer: ${r.error}` : `the LLM gateway answered HTTP ${r.status}${r.code ? ` (${r.code})` : ''}${r.empty ? ' with no model answer' : ''} to the plan call`), kind: 'llm-plan' };
 }
 

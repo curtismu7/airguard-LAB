@@ -1,4 +1,5 @@
 import { NEEDS_LABELS, TRACK_LABELS, outcomeState, triggerText } from "../lib";
+import { realTag } from "../chat";
 import { InventedTag, Json, LiveTag, RealTag, Tag } from "./Bits";
 import HopList from "./HopList";
 import TokenView from "./TokenView";
@@ -70,7 +71,7 @@ export function RunResult({ run }) {
       <div className="result__head">
         <Tag state={outcomeState(run.outcome)} testId="outcome">{run.outcome}</Tag>
         {isReal
-          ? <Tag state="ok" testId="real-note-tag" title="Every hop that ran called a real server: PingOne and the Agent Gateway">Real: sign-in, token exchange, Agent Gateway</Tag>
+          ? <Tag state="ok" testId="real-note-tag" title="Every hop that ran called a real server: each step names which">{realTag(run)}</Tag>
           : isLive
           ? <Tag state="info" testId="live-note-tag" title="Only the identity provider was called; the rest of the use case was not run">live, identity provider only</Tag>
           : guided
@@ -105,15 +106,16 @@ export default function RunPanel({ uc, vertical, verticals, persona, setPersona,
   return (
     <section className="panel" aria-label="Run a use case" data-testid="run-panel">
       <p className="muted" data-testid="run-track">{TRACK_LABELS[uc.track] || uc.track} / {uc.id}</p>
-      <h2 className="panel__title" data-testid="run-title">{uc.title}</h2>
-      <p>{uc.buyerStory}</p>
-      <details>
+      {/* data-catalog: text about the product, from the catalog. A Real video take hides it, so only what the run showed is on screen. */}
+      <h2 className="panel__title" data-testid="run-title" data-catalog="">{uc.title}</h2>
+      <p data-catalog="">{uc.buyerStory}</p>
+      <details data-catalog="">
         <summary>What the product does (catalog text, from AI-DEMO2)</summary>
         <p>{uc.pingOneSolution}</p>
         <ul className="plain">{Object.entries(uc.productRoles || {}).map(([k, t]) => <li key={k}><strong>{NEEDS_LABELS[k] || k}:</strong> {t}</li>)}</ul>
       </details>
-      <p className="muted">Trigger in the product: <code>{triggerText(uc.trigger)}</code></p>
-      <p className="muted">Expected outcome (the catalog's label): <Tag state={outcomeState(uc.expectedOutcome)}>{uc.expectedOutcome}</Tag> {uc.tool && <>Tool in this vertical: <code>{uc.tool}</code></>}</p>
+      <p className="muted" data-catalog="">Trigger in the product: <code>{triggerText(uc.trigger)}</code></p>
+      <p className="muted" data-catalog="">Expected outcome (the catalog's label): <Tag state={outcomeState(uc.expectedOutcome)}>{uc.expectedOutcome}</Tag> {uc.tool && <>Tool in this vertical: <code>{uc.tool}</code></>}</p>
       {uc.live?.status === "needs-flag" && <p className="muted" data-testid="flag-note">{uc.live.message}</p>}
       {uc.live?.status === "needs-build" && <p className="muted">{uc.live.message}</p>}
       {mode !== "live" && <Inputs uc={uc} />}

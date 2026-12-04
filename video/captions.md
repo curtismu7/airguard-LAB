@@ -687,16 +687,18 @@ AirGuard Airlines: agents on a trust plane
 Agents act on their own. Who watches them?
 
 ## Lead
-A trust plane between every agent and everything it touches.
+Gateways between an agent and what it uses: here, a model and a flight tool.
 
 ## Column A: The obvious way
-- Each agent holds real credentials
+- The agent holds the provider's key
+- Nothing caps a runaway loop
 
-## Column B: This demo: a trust plane
-- Every call is checked and recorded
+## Column B: This demo: gateways
+- Model calls go through Privilege
+- The looping key has its own limit
 
 ## Verdict
-This cut is a real run: the sign-in, the tokens and the gateway's answers come from a live tenant.
+This cut is a real run: sign-in and the gateways' answers come from live services.
 
 ---
 
@@ -728,7 +730,7 @@ Real runs: both sides are the gateway's own answers. The refusal names a reason;
 # Slide: ma3-real
 
 ## Title
-MA3 · The CFO sleeps at night — budgets and rate limits
+MA3 · A runaway loop — a per-key rate limit
 
 ## Lead
 A runaway batch job can run all night. Its key has a limit.
@@ -738,9 +740,9 @@ A runaway batch job can run all night. Its key has a limit.
 - PingOne Privilege (the LLM key)
 
 ## Column B: The value
-- This demo key: 2 model calls a minute
+- This demo key has a low limit
 - Two answered, the third refused with a reason
-- Its monthly budget is not reached here
+- No budget check is shown here
 
 ## Verdict
 The gateway refuses call three: rate limit exceeded.
@@ -754,6 +756,39 @@ A runaway batch job hits a limit
 
 ## Text
 A short loop stands in for the batch job. The gateway answers two model calls and refuses the third, with its reason on record.
+
+---
+
+# Slide: ma2-real
+
+## Title
+MA2 · The copilot asks a model — through Privilege
+
+## Lead
+The agent asks a model through Privilege, then calls the flight tool.
+
+## Column A: Products used
+- PingOne SSO
+- PingOne Privilege (AI gateway)
+- Ping Agent Gateway
+
+## Column B: The value
+- The model call used a Privilege key
+- The flight call used a delegated token
+- Both answered, and both are on record
+
+## Verdict
+One run: a model answer, then the flight status.
+
+---
+
+# Step: ma2-real
+
+## Title
+The copilot asks a model
+
+## Text
+The prompt asks about weather. This run asks a model a flight question through Privilege, then reads that flight's status through the Agent Gateway.
 
 ---
 
@@ -778,28 +813,28 @@ The lab's own record of the runs you just watched.
 - Filled in from the run's record
 
 ## Verdict
-Real run: each row is a reply the lab received; it reads no product logs, so unseen layers show as not logged. Ids and tokens are masked; times are UTC.
+Real run: reply rows are answers the lab received. It reads no product logs. Ids and tokens are masked; times are UTC.
 
 ---
 
 # Slide: closing-real
 
 ## Title
-One trust plane for everything an agent does
+What the agent did, as the gateways answered
 
 ## Lead
-Sign-in, identity, credentials and the gateway's decision: one plane, one record.
+Sign-in at PingOne, model calls through Privilege, the flight call through the Agent Gateway.
 
 ## Column A: What the run showed
-- Every hop labelled, on screen
-- Each decision as the lab received it
+- A model answered through Privilege
+- A capped key's call was refused
 
-## Column B: Where this goes next
-- Real mode signs in as you
-- Same hops, same decisions, live
+## Column B: Try it yourself
+- Sign in to the lab
+- Run a scene and read its steps
 
 ## Verdict
-This cut is a real run: sign-in, tokens and the gateway's answers came from a live tenant.
+This cut is a real run: the answers came from live services.
 
 ---
 

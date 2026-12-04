@@ -69,7 +69,7 @@ function Starters({ agent, brand, prompts, onSay, stub }) {
               <button type="button" className="starter" onClick={() => onSay(p.text, "starter")} data-testid={`starter-${p.uc}`}>
                 <Tag state={outcomeState(p.expectedOutcome)}>{p.uc} · {p.expectedOutcome}</Tag>
                 <b>{p.text}</b>
-                <span className="muted">{p.title}</span>
+                <span className="muted" data-catalog="">{p.title}</span>
               </button>
             </li>
           ))}

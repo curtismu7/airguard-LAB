@@ -63,7 +63,7 @@ The first page of a published video is its title (rule 29). `take.py` cuts each 
 
 | Length | Recorded | Predicted from the holds |
 |---|---|---|
-| short | **yes, before the 2026-12-01 readable holds: 91.2 s (net 90.3 s, target 90 s); the targets changed and are not re-measured except the Real short (121 s net, target 125 s)**; an earlier take 90.5 s | 89.5 s from the rehearsal (the per-scene overhead was calibrated on the full sample and the no-reel saving on these two takes) |
+| short | **yes, before the 2026-12-01 readable holds: 91.2 s (net 90.3 s, target 90 s); the targets changed and are not re-measured except the Real short. Since 2026-12-03 the Real short is MA2 and MA3 (a rehearsal predicts 124 s, target 125 s; no take of it has been recorded yet)**; an earlier take 90.5 s | 89.5 s from the rehearsal (the per-scene overhead was calibrated on the full sample and the no-reel saving on these two takes) |
 | medium | **not recorded** | 364.2 s from a 2026-12-01 Mock rehearsal (334.1 s of holds + 6 scenes), target 365 s; Real rehearsal the same day 387.0 s (356.8 s of holds), inside the window. Before the readable holds it was 297.5 s (267.3 s of holds). Predicted, not measured. A Real medium take is refused by the claims gate: MA2, MA3, MA6 and MA7 are not backed by the live tenant |
 | full | not re-recorded here; the 2026-11-29 mock sample was 508.2 s | 599.2 s from the 2026-12-01 Mock rehearsal (544.5 s of holds + 11 scenes), reported, not gated; Real rehearsal the same day 643.2 s (588.5 s of holds), inside the 690 s window (621-759 s). A Real full take is refused by the claims gate: MA2, MA3, MA4, MA6 and MA7 are not backed by the live tenant |
 

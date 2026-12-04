@@ -146,6 +146,8 @@ def main():
             record_video_size={"width": VW, "height": VH})
         if MASK_SCRIPT: ctx.add_init_script(MASK_SCRIPT)   # first, so nothing real is ever drawn
         ctx.add_init_script("window.__cmScale = " + json.dumps(SCALE) + ";")
+        if HEADLESS_REAL:   # the side panel beside the run is catalog text about the product (routing, rewrites, injection): a Real take shows only what the run shows
+            ctx.add_init_script("document.addEventListener('DOMContentLoaded', () => { const st = document.createElement('style'); st.textContent = '.cprail,[data-catalog],.agno [data-side=cp]{display:none !important} .agno:has(.cprail){grid-template-columns:auto 6px minmax(0,1fr) !important}'; document.documentElement.appendChild(st); });")
         ctx.add_init_script("window.__rail = " + json.dumps(RAIL) + ";")
         ctx.add_init_script("window.__pillText = " + json.dumps("SAMPLE: simulated stand-in, not a live run" if SAMPLE and not HEADLESS_REAL else None) + ";")
         ctx.add_init_script(overlay_script())
@@ -507,7 +509,7 @@ def main():
                 result["compare"] = dict(left=left.get("id"), right=right.get("id"), diff=diff)
         rs = SLIDES.get("observability")   # the run receipt (rule 27): what the recorded runs left behind, drawn from their own records
         if rs and rs.get("style") == "receipt":
-            a, b, left = receipt.receipt_lines(result.get("obs"))
+            a, b, left = receipt.receipt_lines(result.get("obs"), permitted=receipt.permitted_scene(SCENES))
             if left: log(f"receipt: {left} row(s) left out (a run with no timed row)")
             if a or b:
                 if RAIL: page.evaluate("() => window.__cm.rail(null)")

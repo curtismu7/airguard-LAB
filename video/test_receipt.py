@@ -51,4 +51,11 @@ class Choice(unittest.TestCase):
         self.assertEqual(len(lines), 4)   # person, gateway, authorize, resource: the gateway's two rows collapse to its refusal
         self.assertIn("rate_limited", [l for l in lines if "Gateway" in l][0])
 
+class PrivilegeRow(unittest.TestCase):
+    def test_the_permitted_column_keeps_the_privilege_models_answer(self):
+        row = lambda layer: {"layer": layer, "outcome": "allowed", "origin": "response", "message": f"{layer} answered", "atExact": "2026-12-03T10:00:00.000Z"}
+        obs = {"MA2": {"rows": [row(l) for l in ("person", "agent", "authorize", "privilege", "gateway", "resource")]}}
+        a, _, _ = receipt_lines(obs, permitted="MA2")
+        self.assertTrue(any("privilege answered" in line for line in a), a)
+
 if __name__ == "__main__": unittest.main()
