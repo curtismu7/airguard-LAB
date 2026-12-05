@@ -22,6 +22,7 @@ import HOP_CATALOG from './vendor/hop-catalog.json' with { type: 'json' };
 import { createGatewaySession, gatewayUrlProblem, parseAuditTrail } from './mcpClient.js';
 import { NEEDS_ACCOUNTS, toolArgs } from './realGate.js';
 import { cibaConfigured } from './ciba.js';
+import { ma6Approval, hitlConfig, doorCall, APPROVAL_HEADER } from './hitl.js';
 import { liveSettingsFor } from './settings.js';
 import { listKeys as listRegistryKeys, registryConfig, registryHop } from './registry.js';
 import { a2aConfig, refusedCall, sseBlocks } from './a2a.js';
@@ -158,9 +159,9 @@ const failText = (r, who = 'PingOne') => (r.unreachable ? `${who} did not answer
 // bc-authorize and on the poll's token call. err.edge marks the known PingOne CDN false-positive
 // (its WAF parsing the Basic header as an AWS SigV4 signature).
 const cibaForm = (o) => new URLSearchParams(o).toString();
-async function cibaBcAuthorize({ envId, clientId, clientSecret, loginHint, bindingMessage, scope = 'openid', fetchImpl, timeoutMs }) {
+async function cibaBcAuthorize({ base, clientId, clientSecret, loginHint, bindingMessage, scope = 'openid', fetchImpl, timeoutMs }) {
   const auth = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
-  const r = await fetchImpl(`https://auth.pingone.com/${envId}/as/bc-authorize`, {
+  const r = await fetchImpl(`${base}/as/bc-authorize`, {
     method: 'POST', redirect: 'error',
     headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: auth },
     body: cibaForm({ login_hint: loginHint, scope, binding_message: bindingMessage }),
@@ -175,9 +176,9 @@ async function cibaBcAuthorize({ envId, clientId, clientSecret, loginHint, bindi
   if (typeof j.auth_req_id !== 'string' || !j.auth_req_id) throw new Error(`bc-authorize answered HTTP ${r.status} with no auth_req_id`);   // a 2xx that accepted nothing
   return { authReqId: j.auth_req_id, expiresIn: j.expires_in ?? 300, interval: j.interval ?? 5 };
 }
-async function cibaPoll({ envId, clientId, clientSecret, authReqId, fetchImpl, timeoutMs }) {
+async function cibaPoll({ base, clientId, clientSecret, authReqId, fetchImpl, timeoutMs }) {
   const auth = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
-  const r = await fetchImpl(`https://auth.pingone.com/${envId}/as/token`, {
+  const r = await fetchImpl(`${base}/as/token`, {
     method: 'POST', redirect: 'error',
     headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: auth },
     body: cibaForm({ grant_type: 'urn:openid:params:grant-type:ciba', auth_req_id: authReqId }),
@@ -196,6 +197,15 @@ const REAL_HOP_TEXT = {
   'llm-guarded-call': { title: 'Prompt injection on the guarded key (real)', fact: 'The gateway refused it (content_blocked); no model answer came back', spec: { none: true, why: 'A real call to the Privilege AI gateway\'s LLM route with a key whose AI Guard blocks prompt injection. When the guard scores the text at or above the key\'s block threshold, the gateway answers 400 content_blocked, names the category, and returns no model answer.', failure: 'Trusting the console\'s "active" badge. A guard set to alert or sanitize lets the text through; only a block threshold refuses it, and only for the parts of the request it scans.' } },
   'llm-call': { title: 'LLM call through the gateway (real)', fact: 'the gateway answered, or refused the key\'s limit', spec: { none: true, why: 'A real call to the Privilege AI gateway\'s LLM route with the capped virtual key. The key carries its own rate limit; when the limit is reached the gateway refuses the call itself, with its own status and reason, before any model is asked. An answered call is allowed; a refusal is shown only when the gateway sent one.', failure: 'Limiting spend in the agent\'s own code. A runaway loop is stopped at the gateway, per key, so the limit holds whatever the agent does.' } },
 };
+// MA6 (2026-12-05): text that depends on what the hop recorded. A waiting or failed CIBA poll never reads as approved (the catalog's ciba-poll text is "CIBA approved");
+// a door call reads as approved only when a hold came first and the retry carrying its id ran.
+const DOOR_SPEC = { none: true, why: 'A real tools/call through a Privilege MCP door whose hold policy needs a person. The door answers 403 with a request id and Privilege asks the approvers named in the policy (PingID push or the console\'s HITL Requests page). A retry carrying the newest request id runs once it is approved; each held answer mints a new id.', failure: 'Letting the agent decide when a refund is big enough to need a person: the agent can talk itself out of asking.' };
+const REAL_HOP_FN = {
+  'ciba-poll': (h) => (h.verdict === 'ok' ? null : h.verdict === 'held' ? { title: 'CIBA: waiting for the approval', fact: 'approval requested, not yet given' } : { title: 'CIBA: no approval', fact: 'not approved on this run' }),
+  'privilege-hitl-hold': () => ({ title: 'Held by the Privilege door (real)', fact: 'the hold policy waits for a person', spec: DOOR_SPEC }),
+  'privilege-hitl-call': (h) => ({ spec: DOOR_SPEC, ...(h.verdict === 'ok' ? (h.approved ? { title: 'Approved call through the Privilege door (real)', fact: 'ran after a person approved it' } : { title: 'Call through the Privilege door (real)', fact: 'ran with no hold' })
+    : { title: 'Call through the Privilege door: did not run', fact: h.verdict === 'deny' ? 'refused or failed' : 'no approval or no usable answer' }) }),
+};
 // A hop of these kinds that was not answered keeps the real explanation but not the answered title and fact (a failed call never reads as answered or as sent).
 const REAL_HOP_TEXT_NOT_OK = {
   'llm-guarded-call': (h) => (h.verdict === 'ok' ? { title: 'Prompt injection on the guarded key: not blocked (real)', fact: 'AI Guard let it through; the model answered' }
@@ -205,8 +215,45 @@ const REAL_HOP_TEXT_NOT_OK = {
     : { title: 'Model call with a virtual key: no answer', fact: /looks like an Anthropic/.test(h.note || '') ? 'not sent: the key looks like a provider key' : 'no model answer on this run' }),
 };
 
-export function createReal({ config = { problem: 'not configured' }, missing = FULL_REQUIRED, wanted = false, fetchImpl = (...a) => globalThis.fetch(...a), timeoutMs = TIMEOUT_MS, maxBytes = MAX_BODY_BYTES, now = Date.now, gatewayFetch } = {}) {
+export function createReal({ config = { problem: 'not configured' }, missing = FULL_REQUIRED, wanted = false, fetchImpl = (...a) => globalThis.fetch(...a), timeoutMs = TIMEOUT_MS, maxBytes = MAX_BODY_BYTES, now = Date.now, gatewayFetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), approvalWaitMs = 180_000 } = {}) {
   const configured = () => !config.problem;
+  const waitText = () => (approvalWaitMs >= 60_000 ? `${Math.round(approvalWaitMs / 60_000)} minutes` : `${Math.round(approvalWaitMs / 1000)} s`);
+
+  // MA6's CIBA approval, used by lab-ciba (the lab asks before the refund call) and authorize (after the gateway held it). bc-authorize for the approver
+  // (MA_CIBA_LOGIN_HINT, else the signed-in user), then polls until the approval token arrives, the approver declines, or the wait ends. Every step is a hop;
+  // nothing here calls the tool. Returns { approved: true } or { approved: false, note }.
+  async function cibaApproval({ push, tp, session, askedBy }) {
+    const cfg = liveSettingsFor();
+    const clientId = cfg.MA_CIBA_CLIENT_ID; const clientSecret = cfg.MA_CIBA_CLIENT_SECRET ?? cfg.MA_CIBA_APP_CREDENTIAL;
+    const approver = cfg.MA_CIBA_LOGIN_HINT || session?.claims?.sub;
+    const label = askedBy === 'lab' ? 'CIBA backchannel: the lab asks PingOne for the approval before the refund call (bc-authorize)' : 'CIBA backchannel: bc-authorize to PingOne, after the gateway held the call';
+    let authReqId = null;
+    try {
+      const init = await cibaBcAuthorize({ base: config.base, clientId, clientSecret, loginHint: approver, bindingMessage: 'APPROVE', fetchImpl, timeoutMs });
+      authReqId = init.authReqId;
+      push({ kind: 'ciba-authorize', label, asked_by: askedBy, from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(), request: { url: `${config.base}/as/bc-authorize`, login_hint: approver, binding_message: 'APPROVE' } });
+      push({ kind: 'ciba-poll', label: `CIBA poll: waiting for the approval on the approver's authenticator (interval ${init.interval}s)`, from: 'bff', to: 'idp', verdict: 'held', traceparent: tp(),
+        request: { grant_type: 'urn:openid:params:grant-type:ciba', auth_req_id: `${init.authReqId.slice(0, 8)}…` } });
+      const deadline = now() + approvalWaitMs;
+      let pollError = null;
+      while (now() < deadline) {
+        await sleep((init.interval || 5) * 1000);
+        const p = await cibaPoll({ base: config.base, clientId, clientSecret, authReqId: init.authReqId, fetchImpl, timeoutMs });
+        if (p.ok) {
+          push({ kind: 'ciba-poll', label: 'CIBA poll: the approval arrived; PingOne issued the CIBA token', from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(), response: { note: 'the approver completed the authentication on their own authenticator' } });
+          return { approved: true };
+        }
+        if (p.error !== 'authorization_pending' && p.error !== 'slow_down') { pollError = p.error; break; }
+      }
+      const note = pollError === 'access_denied' ? 'the approver declined (access_denied)' : pollError ? `the CIBA poll failed: ${cleanFree(String(pollError), 120)}` : `the approval did not arrive within ${waitText()}`;
+      push({ kind: 'ciba-poll', label: 'CIBA poll: no approval', from: 'bff', to: 'idp', verdict: 'deny', traceparent: tp(), note });
+      return { approved: false, note };
+    } catch (e) {
+      const note = `${authReqId ? 'CIBA stopped' : 'CIBA could not start'}: ${cleanFree(String(e.message), 200)}`;
+      push({ kind: authReqId ? 'ciba-poll' : 'ciba-authorize', label: authReqId ? 'CIBA poll: failed' : 'CIBA backchannel: bc-authorize failed', ...(authReqId ? {} : { asked_by: askedBy }), from: 'bff', to: 'idp', verdict: 'deny', traceparent: tp(), note });
+      return { approved: false, note };
+    }
+  }
   const sessions = new Map(); // workspace id -> { accessToken, claims, idClaims, expiresAt, steps }
   let inFlight = 0;
 
@@ -313,7 +360,7 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
         schema: 'meridian-air-run/1', mode: 'live', kind: 'real', useCase: { id: uc.id, track: uc.track, title: uc.title, maturity: uc.maturity, flag: uc.flag }, vertical,
         expectedOutcome: uc.expectedOutcome, real: { level: 'full', tool }, labSimulated: false, computed: false, persona: null, outcome, matchesExpected: null, reply, gatewayTrace,
         // REAL_HOP_TEXT applies to a real hop and a skipped (not-run) one of these kinds; a Mock hop keeps the catalog text.
-        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); const own = h.source !== 'mock' ? REAL_HOP_TEXT[h.kind] : null; const notOk = own && REAL_HOP_TEXT_NOT_OK[h.kind] && (h.kind === 'llm-guarded-call' ? h.verdict !== 'deny' : h.verdict !== 'ok') ? REAL_HOP_TEXT_NOT_OK[h.kind](h) : null; const t = own ? { ...e, ...own, ...notOk } : e; return shortTitle ? { ...t, title: shortTitle } : t; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
+        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); const own = h.source !== 'mock' ? REAL_HOP_TEXT[h.kind] : null; const notOk = own && REAL_HOP_TEXT_NOT_OK[h.kind] && (h.kind === 'llm-guarded-call' ? h.verdict !== 'deny' : h.verdict !== 'ok') ? REAL_HOP_TEXT_NOT_OK[h.kind](h) : null; const fn = h.source !== 'mock' && REAL_HOP_FN[h.kind] ? REAL_HOP_FN[h.kind](h) : null; const t = own ? { ...e, ...own, ...notOk } : fn ? { ...e, ...fn } : e; return shortTitle ? { ...t, title: shortTitle } : t; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
         narration: reply?.text ?? '', ...extra });
 
   // One Real run of a use case the gate let through. session: the workspace's sign-in. Never throws for a refusal by PingOne or the gateway (those
@@ -505,6 +552,52 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           return runEnvelope({ uc: { ...uc, title }, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: blocked ? 'REAL_DENY' : passed ? 'REAL_PERMIT' : 'REAL_TOOL_ERROR', reply: { who: 'Agent', text }, gatewayTrace: [] });
         }
       }
+      // MA6's privilege-hitl variant (owner, 2026-12-05): the refund goes through a Privilege MCP door whose hold policy waits for a person. The approval is Privilege's own
+      // (it asks the approvers in its policy); the lab only retries with the newest request id until the call runs, is refused, or the wait ends. No Agent Gateway call.
+      if (uc.id === 'MA6' && ma6Approval(liveSettingsFor()).variant === 'privilege-hitl') {
+        const x6 = { approval: { variant: 'privilege-hitl' } };
+        const hc = hitlConfig(liveSettingsFor());
+        const end = (outcome, text, ok) => {
+          push(ok ? { kind: 'agent-reply', label: 'Agent reply: what the door answered', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(), response: { reply: text } }
+            : { kind: 'agent-reply', label: 'Agent reply: not written, the refund did not run', from: 'agent', to: 'page', verdict: 'skip', source: 'not-run', traceparent: tp(), note: text });
+          return runEnvelope({ uc, vertical, tool: hc.tool ?? tool, trace, rootSpan, tp, hops, tokens, outcome, reply: { who: 'Agent', text }, gatewayTrace: [], extra: x6 });
+        };
+        if (!hc.ok) {
+          push({ kind: 'privilege-hitl-call', label: 'Privilege door: not configured', from: 'agent', to: 'privilege', verdict: 'deny', traceparent: tp(), note: hc.problem });
+          return end('REAL_NOT_CONFIGURED', `The Privilege door is not configured: ${hc.problem}`, false);
+        }
+        const req = (approvalId) => ({ url: hc.url, method: 'POST', headers: { authorization: 'Bearer [the Privilege agent key]', ...(approvalId ? { [APPROVAL_HEADER]: approvalId } : {}) }, body: { method: 'tools/call', name: hc.tool, arguments: hc.args } });
+        const VERDICT = { executed: 'ok', refused: 'deny', rejected: 'deny', 'tool-error': 'deny', unknown: 'skip', unreachable: 'skip' };
+        const OUTCOME = { executed: 'REAL_PERMIT', refused: 'REAL_DENY', rejected: 'REAL_DENY', 'tool-error': 'REAL_TOOL_ERROR', unknown: 'REAL_TOOL_ERROR', unreachable: 'REAL_UNREACHABLE' };
+        const first = await doorCall(fetchImpl, hc, { timeoutMs });
+        if (first.outcome !== 'held') {
+          const ran = first.outcome === 'executed';
+          push({ kind: 'privilege-hitl-call', label: ran ? `Privilege door: tools/call ${hc.tool} ran without a hold` : `Privilege door: tools/call ${hc.tool} did not run`, from: 'agent', to: 'privilege', verdict: VERDICT[first.outcome], traceparent: tp(),
+            request: req(null), response: { status: first.status ?? null, ...(ran ? { summary: first.summary } : {}) }, note: ran ? 'the door ran the call without a hold: no hold policy applied to it on this run' : first.message });
+          return end(OUTCOME[first.outcome], ran ? `The refund call ran with no approval asked: ${first.summary || 'the tool answered'}` : `The refund did not run: ${first.message}`, ran);
+        }
+        let latest = first.held.instruction_id;
+        push({ kind: 'privilege-hitl-hold', label: `Privilege door: tools/call ${hc.tool} held for a person's approval (the door's hold policy)`, from: 'agent', to: 'privilege', verdict: 'held', traceparent: tp(),
+          request: req(null), response: { status: first.status, instruction_id: latest, policy_ids: first.held.policy_ids, reason: first.held.reason },
+          note: 'Privilege asks the approvers named in its hold policy. The lab retries with the newest request id until the call runs, is refused, or the wait ends.' });
+        const deadline = now() + approvalWaitMs; let tries = 0; let final = null;
+        while (now() < deadline) {
+          if (!latest) { final = { outcome: 'unknown', message: 'the hold carried no request id to retry with' }; break; }
+          await sleep(3000);
+          const x = await doorCall(fetchImpl, hc, { approvalId: latest, timeoutMs }); tries += 1;
+          if (x.outcome === 'held') { if (x.held.instruction_id) latest = x.held.instruction_id; continue; }
+          final = x; break;
+        }
+        if (!final) {
+          const note = `no approval within ${waitText()} (${tries} retries, each still held)`;
+          push({ kind: 'privilege-hitl-call', label: 'Privilege door: the held call did not run', from: 'agent', to: 'privilege', verdict: 'skip', traceparent: tp(), request: req(latest), note });
+          return end('REAL_HITL_INCOMPLETE', `The refund did not run: ${note}.`, false);
+        }
+        const ran = final.outcome === 'executed';
+        push({ kind: 'privilege-hitl-call', approved: ran, label: ran ? `Privilege door: the approved call ran (retry ${tries} carried the newest request id)` : `Privilege door: the call did not run after the hold`, from: 'agent', to: 'privilege', verdict: VERDICT[final.outcome], traceparent: tp(),
+          request: req(latest), response: { status: final.status ?? null, ...(ran ? { summary: final.summary } : {}) }, note: ran ? 'a person approved the request in Privilege, and the retry carrying its id ran' : final.message });
+        return end(OUTCOME[final.outcome], ran ? `The refund call ran after the approval in Privilege: ${final.summary || 'the tool answered'}` : `The refund did not run: ${final.message}`, ran);
+      }
       // MA5's Real path: the badge is the owner's Privilege Agent Registry, read live over the local
       // console API. The hops show the read and the badge fields (name, scopes, custodian, expiry —
       // key material only as a hash; the console returns the value unredacted and the lab never does).
@@ -606,7 +699,7 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           }
         }
       }
-      return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome, reply, gatewayTrace });
+      return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome, reply, gatewayTrace, extra: uc.id === 'MA6' ? { approval: { variant: ma6Approval(liveSettingsFor()).variant } } : {} });
     } finally { inFlight -= 1; }
   }
 
@@ -670,6 +763,12 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
       const lcfg = llmConfig(liveSettingsFor());
       if (lcfg.ok) push({ from: 'agent', to: 'llm', traceparent: tp(), ...llmPlanHop(await llmCall(fetchImpl, lcfg, lcfg.key), lcfg) });
     }
+    // MA6's lab-ciba variant (the default): the lab asks for the approval BEFORE the refund call, and calls the tool only once it arrived. The gateway is not asked to hold.
+    const variant6 = uc.id === 'MA6' ? ma6Approval(liveSettingsFor()).variant : null;
+    if (variant6 === 'lab-ciba' && !pre) {
+      const a = await cibaApproval({ push, tp, session, askedBy: 'lab' });
+      if (!a.approved) { rest(0, `Not run: ${a.note}`); return { outcome: 'REAL_CIBA_INCOMPLETE', reply: { who: 'Agent', text: `I did not send the refund: ${a.note}.` } }; }
+    }
     const call = pre ? null : await gs.callTool(tool, args);
     if (call) { calls.push(call); seen.push({ title: `tools/call ${tool}`, call }); }
     const last = call ?? pre;
@@ -686,66 +785,34 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
     // in the phone UI, polls the token endpoint, and retries the tool call with the approval flag.
     // The approval itself happens on the approver's registered authenticator (FIDO2 passkey today,
     // PingID push once enrolled) — the phone screen mirrors the state, it does not fake the approval.
-    if (uc.id === 'MA6' && cibaConfigured(liveSettingsFor())) {
+    if (variant6 === 'authorize' && cibaConfigured(liveSettingsFor())) {
       const needsApproval = last.kind === 'hold'
         || (audit?.decision && /ciba|hitl|approval/i.test(JSON.stringify(audit.parsed ?? audit.raw ?? '')))
         || (last.kind === 'deny' && /ciba|approval|hitl/i.test(m.note ?? ''));
       if (needsApproval) {
-        const envId = config.environmentId;
-        const cfg = liveSettingsFor();
-        const cibaId = cfg['MA_CIBA_CLIENT_ID'];
-        const cibaSec = cfg['MA_CIBA_CLIENT_SECRET'] ?? cfg['MA_CIBA_APP_CREDENTIAL'];
-        const approver = cfg.MA_CIBA_LOGIN_HINT || session?.claims?.sub;
-        let authReqId = null;
         let cibaNote = null;
-        try {
-          const init = await cibaBcAuthorize({ envId, clientId: cibaId, clientSecret: cibaSec, loginHint: approver, bindingMessage: 'APPROVE', fetchImpl, timeoutMs });
-          authReqId = init.authReqId;
-          push({ kind: 'ciba-authorize', label: 'CIBA backchannel: bc-authorize to PingOne', from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(),
-            request: { url: `https://auth.pingone.com/${envId}/as/bc-authorize`, login_hint: approver, binding_message: 'APPROVE' } });
-          push({ kind: 'ciba-poll', label: `CIBA poll: waiting for the approval on the registered authenticator (interval ${init.interval}s)`, from: 'bff', to: 'idp', verdict: 'held', traceparent: tp(),
-            request: { grant_type: 'urn:openid:params:grant-type:ciba', auth_req_id: `${init.authReqId.slice(0, 8)}…` } });
-          // Poll for up to 3 minutes; the approval arrives on the authenticator, not in this process.
-          const deadline = Date.now() + 180_000;
-          let tokens = null; let pollError = null;
-          while (Date.now() < deadline) {
-            await new Promise((r) => setTimeout(r, (init.interval || 5) * 1000));
-            const p = await cibaPoll({ envId, clientId: cibaId, clientSecret: cibaSec, authReqId: init.authReqId, fetchImpl, timeoutMs });
-            if (p.ok) { tokens = p.tokens; break; }
-            if (p.error !== 'authorization_pending' && p.error !== 'slow_down') { pollError = p.error; break; }
+        const a = await cibaApproval({ push, tp, session, askedBy: 'gateway-hold' });
+        if (a.approved) {
+          // Retry the same tool call once. The lab sends nothing new: no CIBA token, no approval flag. Whether the gateway's policy permits a retry after an
+          // approval it did not see is UNVERIFIED (spec 2026-12-05-real-ma6-ma7, the authorize variant); the run records whatever the gateway answers.
+          const retry = await gs.callTool(tool, args);
+          calls.push(retry); seen.push({ title: `tools/call ${tool} (after approval)`, call: retry });
+          const rAudit = parseAuditTrail(retry.headers['x-gw-audit-trail']);
+          push({ kind: 'authorize-decision', label: `Authorize decision after approval: ${retry.kind === 'ok' ? 'PERMIT' : retry.kind.toUpperCase()}, read from the gateway's answer`, from: 'gateway', to: 'authorize', verdict: retry.kind === 'ok' ? 'ok' : retry.kind === 'hold' ? 'held' : 'deny', traceparent: retry.traceparent,
+            decision: { outcome: rAudit?.decision ?? (retry.kind === 'ok' ? 'PERMIT' : 'DENY'), by: 'the Agent Gateway (REAL)', note: 'the approval was collected over CIBA; the retry carried nothing new' } });
+          // The same test as an unapproved call: a permitted call whose tool answered an error, or nothing, did not run it.
+          const rr = retry.kind === 'ok' ? retry.rpc?.result ?? null : null;
+          if (retry.kind === 'ok' && (!rr || rr.isError === true || retry.rpc?.error)) {
+            push({ kind: 'tool-dispatched', label: `MCP tool: tools/call ${tool} (approved)`, from: 'gateway', to: 'mcp', verdict: 'deny', traceparent: retry.traceparent, note: 'The tool answered with an error.' });
+            return { outcome: 'REAL_TOOL_ERROR', reply: { who: 'Agent', text: `The approval arrived, but the tool ${tool} answered with an error.` } };
           }
-          if (tokens) {
-            push({ kind: 'ciba-poll', label: 'CIBA poll: the approval arrived; the CIBA token was issued', from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(),
-              response: { note: 'the approver completed the authentication on their registered authenticator' } });
-            // Retry the tool call once. The CIBA token itself is not what the gateway consumes: the
-            // gateway re-runs its policy, which now sees the approval obligation discharged through
-            // the HitlApproved flag the lab carries (the CIBA token proves the person approved).
-            const retry = await gs.callTool(tool, args);
-            calls.push(retry); seen.push({ title: `tools/call ${tool} (after approval)`, call: retry });
-            const rAudit = parseAuditTrail(retry.headers['x-gw-audit-trail']);
-            push({ kind: 'authorize-decision', label: `Authorize decision after approval: ${retry.kind === 'ok' ? 'PERMIT' : retry.kind.toUpperCase()}, read from the gateway's answer`, from: 'gateway', to: 'authorize', verdict: retry.kind === 'ok' ? 'ok' : 'deny', traceparent: retry.traceparent,
-              decision: { outcome: rAudit?.decision ?? (retry.kind === 'ok' ? 'PERMIT' : 'DENY'), by: 'the Agent Gateway (REAL)', note: 'the approval was collected over CIBA' } });
-            // The same test as an unapproved call: a permitted call whose tool answered an error, or nothing, did not run it.
-            const rr = retry.kind === 'ok' ? retry.rpc?.result ?? null : null;
-            if (retry.kind === 'ok' && (!rr || rr.isError === true || retry.rpc?.error)) {
-              push({ kind: 'tool-dispatched', label: `MCP tool: tools/call ${tool} (approved)`, from: 'gateway', to: 'mcp', verdict: 'deny', traceparent: retry.traceparent, note: 'The tool answered with an error.' });
-              return { outcome: 'REAL_TOOL_ERROR', reply: { who: 'Agent', text: `The approval arrived, but the tool ${tool} answered with an error.` } };
-            }
-            if (retry.kind === 'ok') {
-              push({ kind: 'tool-dispatched', label: `MCP tool: tools/call ${tool} (approved)`, from: 'gateway', to: 'mcp', verdict: 'ok', traceparent: retry.traceparent, note: 'The SE MCP server ran the tool after the CIBA approval.' });
-              push({ kind: 'agent-reply', label: 'Agent reply: written from the approved tool result', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(), response: { reply: replyText(tool, rr) } });
-              return { outcome: 'REAL_PERMIT', reply: { who: 'Agent', text: replyText(tool, rr) } };
-            }
-            cibaNote = 'the approval was collected but the gateway still refused the call';
-          } else {
-            cibaNote = pollError ? `the CIBA poll failed: ${pollError}` : 'the approval did not arrive within 3 minutes';
-            push({ kind: 'ciba-poll', label: 'CIBA poll: no approval in time', from: 'bff', to: 'idp', verdict: 'deny', traceparent: tp(), note: cibaNote });
+          if (retry.kind === 'ok') {
+            push({ kind: 'tool-dispatched', label: `MCP tool: tools/call ${tool} (approved)`, from: 'gateway', to: 'mcp', verdict: 'ok', traceparent: retry.traceparent, note: 'The SE MCP server ran the tool after the CIBA approval.' });
+            push({ kind: 'agent-reply', label: 'Agent reply: written from the approved tool result', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(), response: { reply: replyText(tool, rr) } });
+            return { outcome: 'REAL_PERMIT', reply: { who: 'Agent', text: replyText(tool, rr) } };
           }
-        } catch (e) {
-          cibaNote = `${authReqId ? 'CIBA stopped' : 'CIBA could not start'}: ${e.message}`;
-          // Which step failed: the request itself (no auth_req_id came back) or the polling after PingOne had accepted it.
-          push({ kind: authReqId ? 'ciba-poll' : 'ciba-authorize', label: authReqId ? 'CIBA poll: failed' : 'CIBA backchannel: bc-authorize failed', from: 'bff', to: 'idp', verdict: 'deny', traceparent: tp(), note: cibaNote });
-        }
+          cibaNote = 'the approval was collected, but the gateway still did not run the call';
+        } else cibaNote = a.note;
         if (cibaNote) { rest(2, `Not run: ${cibaNote}`); return { outcome: 'REAL_CIBA_INCOMPLETE', reply: { who: 'Agent', text: `I could not complete the approval: ${cibaNote}` } }; }
       }
     }

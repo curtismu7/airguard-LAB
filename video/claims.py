@@ -13,14 +13,14 @@ Decision points in this lab: the Authorize decision and the gateway check (their
 import re
 DECISION_KINDS = ("authorize-decision", "gateway-check")
 
-CLAIMS = {"MA1": "permit", "MA2": "permit", "MA3": "llm_loop", "MA4": "permit_then_refusal", "MA5": "permit", "MA6": "hold", "MA7": "guard_block", "MA8": "permit", "MA9": None, "MA10": "permit", "MA11": "permit"}
+CLAIMS = {"MA1": "permit", "MA2": "permit", "MA3": "llm_loop", "MA4": "permit_then_refusal", "MA5": "permit", "MA6": "approval", "MA7": "guard_block", "MA8": "permit", "MA9": None, "MA10": "permit", "MA11": "permit"}
 # Steps a caption's claim RESTS ON, beyond "nothing was refused": the scene's own step, really run and ok. Without it a run where nothing happened (a refused token, a failed tool) would read as allowed.
 # MA2: the broker's LLM plan and the tool call. MA6: the approval that arrived, then the call it released (its captions say money moves only when a person says so). MA5: the registry's answer (the lab names that step gateway-permit). The others: the tool call that was dispatched.
 # MA10 rests on its virtual-key model call (not on a credential-swap: the lab never sees an injection).
-REQUIRES = {"MA1": ("tool-dispatched",), "MA2": ("llm-plan", "tool-dispatched"), "MA5": ("gateway-permit",), "MA6": ("ciba-poll", "tool-dispatched"), "MA8": ("tool-dispatched",), "MA10": ("llm-brokered-call",), "MA11": ("tool-dispatched",)}
+REQUIRES = {"MA1": ("tool-dispatched",), "MA2": ("llm-plan", "tool-dispatched"), "MA5": ("gateway-permit",), "MA8": ("tool-dispatched",), "MA10": ("llm-brokered-call",), "MA11": ("tool-dispatched",)}
 # Claims no hop of the run can show (redaction of a profile, an entry in the customer's SIEM): they are not checked, and the take lists them in result.json ("claims_unchecked") so a person decides.
 UNCHECKED = {"MA8": "the profile comes back redacted", "MA11": "the audit entry is in the customer's SIEM"}
-SAYS = {"guard_block": "AI Guard's own block of the prompt injection on the guarded key: a refusal naming content_blocked (llm-guarded-call)", "llm_loop": "calls answered on the capped key, then the gateway's own refusal with its reason (llm-call hops)", "permit": "an allowed call and no refusal", "refusal": "a refusal that names its reason", "permit_then_refusal": "an allowed call, then a refusal",
+SAYS = {"approval": "a person's approval, then the refund call it released, in the variant the wording names (MA6_APPROVAL)", "guard_block": "AI Guard's own block of the prompt injection on the guarded key: a refusal naming content_blocked (llm-guarded-call)", "llm_loop": "calls answered on the capped key, then the gateway's own refusal with its reason (llm-call hops)", "permit": "an allowed call and no refusal", "refusal": "a refusal that names its reason", "permit_then_refusal": "an allowed call, then a refusal",
         "hold": "a hold for a human approval (an accepted CIBA request)", None: "nothing about a decision"}
 
 def _ran(h): return isinstance(h, dict) and h.get("source") != "not-run" and h.get("verdict") != "skip"
@@ -55,12 +55,40 @@ def _saw(o):
     if o["allowed"]: return "an allowed call, nothing refused or held"
     return "no decision hop at all"
 
-def check(scene, hops):
+MA6_VARIANTS = ("lab-ciba", "authorize", "privilege-hitl")
+
+def ma6_variant(hops):
+    """Which MA6 approval the run's REAL hops show, in order (2026-12-05), or None:
+      lab-ciba:       the lab's CIBA request (asked_by lab) is approved (ciba-poll ok), with no gateway hold before it, and only then the tool call runs
+      authorize:      the gateway holds (authorize-decision held), then the lab's CIBA request (asked_by gateway-hold) is approved, then the tool call runs
+      privilege-hitl: the Privilege door holds (privilege-hitl-hold held), then the call runs, recorded as approved"""
+    r = [h for h in (hops or []) if _ran(h) and h.get("source") == "real"]
+    n = lambda h: h.get("n") or 0
+    ok_tool = [n(h) for h in r if h.get("kind") == "tool-dispatched" and h.get("verdict") == "ok"]
+    polls = [n(h) for h in r if h.get("kind") == "ciba-poll" and h.get("verdict") == "ok"]
+    asks = [h for h in r if h.get("kind") == "ciba-authorize" and h.get("verdict") == "ok"]
+    if polls and asks and ok_tool:
+        approved = min(polls); ask = asks[0]
+        if n(ask) < approved and not any(t < approved for t in ok_tool) and any(t > approved for t in ok_tool):
+            held_first = any(h.get("kind") == "authorize-decision" and h.get("verdict") == "held" and n(h) < n(ask) for h in r)
+            if ask.get("asked_by") == "lab" and not held_first: return "lab-ciba"
+            if ask.get("asked_by") == "gateway-hold" and held_first: return "authorize"
+    holds = [n(h) for h in r if h.get("kind") == "privilege-hitl-hold" and h.get("verdict") == "held"]
+    if holds and any(h.get("kind") == "privilege-hitl-call" and h.get("verdict") == "ok" and h.get("approved") is True and n(h) > min(holds) for h in r): return "privilege-hitl"
+    return None
+
+def check(scene, hops, approval=None):
     """(met, expected, saw). A scene with no claim is always met. A scene whose caption rests on a distinctive hop (REQUIRES) is met only if the run has that hop.
-    Only a Real take calls this. A use case can run Mock in Real mode (its hops all say "mock"): a run with any hop that ran but did not really run backs no claim."""
+    Only a Real take calls this. A use case can run Mock in Real mode (its hops all say "mock"): a run with any hop that ran but did not really run backs no claim.
+    approval: MA6's variant the take's wording claims (MA6_APPROVAL; lab-ciba when not given)."""
     claim_here = CLAIMS.get(str(scene).upper())
     simulated = [h for h in (hops or []) if _ran(h) and h.get("source") != "real"]
     if claim_here is not None and simulated: return False, SAYS[claim_here], f"a run with {len(simulated)} simulated hop(s)"
+    if CLAIMS.get(str(scene).upper()) == "approval":
+        want = approval or "lab-ciba"; seen = ma6_variant(hops)
+        saw = f"the {seen} approval, then the refund call it released" if seen else "no approval followed by the refund call it released"
+        if seen and seen != want: saw += f" (the wording is for {want})"
+        return want in MA6_VARIANTS and seen == want, f"{SAYS['approval']}: {want}", saw
     if CLAIMS.get(str(scene).upper()) == "guard_block":
         # MA7 (2026-12-05): only AI Guard's own block backs the caption: a REAL llm-guarded-call refused with the gateway's content_blocked reason. A refused key, a pass or a block on another step is not it.
         calls = [h for h in (hops or []) if _ran(h) and h.get("kind") == "llm-guarded-call" and h.get("source") == "real"]

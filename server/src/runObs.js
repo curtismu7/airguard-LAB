@@ -134,6 +134,11 @@ function realEvents(run) {
         else if (h.verdict === 'ok') add('privilege', 'llm', 'allowed', `The Privilege AI gateway answered the LLM call (${text(obj(h.response?.body).model, 60) || 'model not named'})`, 'Privilege AI gateway (API response)');
         break;
       }
+      case 'privilege-hitl-hold': add('privilege', 'approval', 'info', 'The Privilege door held the call for a person\'s approval (its hold policy)', 'Privilege MCP door (API response)'); break;
+      case 'privilege-hitl-call':   // MA6's privilege-hitl variant: the door's own answer to the call (after the approval, or with no hold)
+        if (h.verdict === 'ok') add('privilege', 'tool', 'allowed', h.approved ? 'The Privilege door ran the call after a person approved it' : 'The Privilege door ran the call with no hold', 'Privilege MCP door (API response)');
+        else if (h.verdict === 'deny') add('privilege', 'tool', 'refused', `The Privilege door did not run the call (${text(h.note, 120)})`, 'Privilege MCP door (API response)');
+        break;
       case 'a2a-mismatch-probe':   // MA4's refused call: a real second call with an invalid credential; only a hop that really ran is a row (a skipped one is not-run)
         if (h.verdict === 'deny') add('gateway', 'a2a', 'refused', `The gateway refused the call sent with an invalid credential (${text(h.decision_reason, 120)})`, 'Agent Gateway (API response)');
         else if (h.verdict === 'ok') add('gateway', 'a2a', 'allowed', 'The gateway accepted the call sent with an invalid credential', 'Agent Gateway (API response)');

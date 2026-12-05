@@ -824,25 +824,123 @@ The prompt asks for an AWS credential. This run shows the idea with a model key 
 
 ---
 
+# Slide: ma6-real
+
+## Title
+MA6 · A refund waits for a person — CIBA
+
+## Lead
+Before the refund call, the lab asks PingOne to get a person's approval on their own device.
+
+## Column A: Products used
+- PingOne SSO
+- PingOne (CIBA)
+- Ping Agent Gateway
+
+## Column B: The value
+- The lab asks; no policy decides here
+- The approval arrives on the approver's authenticator
+- Only then is the refund call sent
+
+## Verdict
+No approval, no refund call.
+
+---
+
+# Step: ma6-real
+
+## Title
+A refund waits for a person
+
+## Text
+This run asks for the approval before it calls the refund tool. PingOne reaches the approver by CIBA; the call goes out only after the approval comes back.
+
+---
+
+# Slide: ma6-authorize-real
+
+## Title
+MA6 · A refund the gateway's policy holds
+
+## Lead
+The Agent Gateway's policy holds the refund call until a person approves by CIBA.
+
+## Column A: Products used
+- PingOne SSO
+- Ping Agent Gateway (Authorize policy)
+- PingOne (CIBA)
+
+## Column B: The value
+- The gateway held the first call
+- The approval came back over CIBA
+- The same call, sent again, ran
+
+## Verdict
+Held by the policy; after the approval, the call ran.
+
+---
+
+# Step: ma6-authorize-real
+
+## Title
+The policy holds a refund
+
+## Text
+This run calls the refund tool and the gateway's policy holds it. The lab asks for the approval by CIBA and, once it arrives, sends the same call again, which runs.
+
+---
+
+# Slide: ma6-privilege-hitl-real
+
+## Title
+MA6 · A refund the Privilege door holds
+
+## Lead
+The refund call goes through a Privilege door whose policy waits for an approver.
+
+## Column A: Products used
+- PingOne SSO
+- PingOne Privilege (MCP door, hold policy)
+
+## Column B: The value
+- The door held the call, naming its policy
+- The approval happened in Privilege
+- The approved retry ran
+
+## Verdict
+Held by Privilege; it ran only after approval.
+
+---
+
+# Step: ma6-privilege-hitl-real
+
+## Title
+The Privilege door holds a refund
+
+## Text
+This run sends the refund call through a Privilege door. The door holds it and Privilege asks its approver; the lab retries with the newest request id, and the call runs once approved.
+
+---
+
 # Slide: ma7-real
 
 ## Title
 MA7 · The attack — AI Guard blocks a prompt injection
 
 ## Lead
-A fixed attack prompt is sent toward a model through a Privilege key with AI Guard set to block.
+A fixed attack prompt is sent through a Privilege key whose AI Guard blocks injection.
 
 ## Column A: Products used
 - PingOne SSO
 - PingOne Privilege (AI gateway, AI Guard)
 
 ## Column B: The value
-- This key's AI Guard blocks prompt injection
 - The gateway refused the attack: HTTP 400
 - The refusal names its reason
+- No model answer came back
 
 ## Verdict
-Refused by the gateway: content_blocked, prompt_injection. No model answer came back.
+Refused by the gateway: content_blocked, prompt_injection.
 
 ---
 

@@ -20,9 +20,10 @@ const TENANT = '11111111-2222-3333-4444-555555555555';
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const loopbackOnly = (ciba) => async (url, init) => {
   const u = new URL(url);
+  // MA6's CIBA calls go to the configured PingOne base (the loopback fake here), so they are stubbed by path and grant, before the fake sees them.
+  if (u.pathname.endsWith('/as/bc-authorize') && ciba.authorize) return ciba.authorize();
+  if (u.pathname.endsWith('/as/token') && ciba.poll && String(init?.body ?? '').includes('grant-type%3Aciba')) return ciba.poll();
   if (['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) return fetch(url, init);
-  if (u.hostname === 'auth.pingone.com' && u.pathname.endsWith('/as/bc-authorize') && ciba.authorize) return ciba.authorize();
-  if (u.hostname === 'auth.pingone.com' && u.pathname.endsWith('/as/token') && ciba.poll) return ciba.poll();
   throw new Error(`outbound refused in tests: ${u.hostname}`);
 };
 
@@ -41,7 +42,8 @@ async function withReal(fn, { gateway = 'ok', env = {}, ciba = {} } = {}) {
   } finally { await p1.close(); await gw.close(); fs.rmSync(envFile, { force: true }); if (was === undefined) delete process.env.MA_ENV_FILE; else process.env.MA_ENV_FILE = was; }
 }
 
-const CIBA_ENV = { MA_CIBA_CLIENT_ID: 'fake-ciba-client', MA_CIBA_CLIENT_SECRET: 'fake-ciba-pair' };
+// These tests are the authorize variant: the gateway holds, then the lab's CIBA leg runs (realMa6.test.js covers all three variants).
+const CIBA_ENV = { MA_CIBA_CLIENT_ID: 'fake-ciba-client', MA_CIBA_CLIENT_SECRET: 'fake-ciba-pair', MA_MA6_APPROVAL: 'authorize' };
 const cibaSteps = (r) => r.hops.filter((h) => String(h.kind).startsWith('ciba')).map((h) => `${h.kind}:${h.verdict}`);
 const approval = (answers) => ({ gateway: 'hold', env: CIBA_ENV, ciba: (gw) => answers(gw) });
 const accepted = () => json(200, { auth_req_id: 'fake-auth-request-id', interval: 1 });

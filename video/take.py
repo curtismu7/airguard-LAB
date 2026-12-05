@@ -27,6 +27,8 @@ WORK = Path(sys.argv[1] if len(sys.argv) > 1 else "take-work").resolve()
 REHEARSE = os.environ.get("REHEARSE") == "1"
 SAMPLE = os.environ.get("SAMPLE", "1") == "1"   # the mock-first cut is the default per the standards
 HEADLESS_REAL = os.environ.get("HEADLESS_REAL") == "1"
+# MA6's approval variant this take records (2026-12-05): its wording ("ma6-real" for lab-ciba, "ma6-<variant>-real" otherwise) and its claim. Set it to what the lab runs (MA_MA6_APPROVAL).
+MA6_APPROVAL = os.environ.get("MA6_APPROVAL", "lab-ciba")
 THEME = os.environ.get("THEME", "light")
 APP = os.environ.get("APP_URL", "http://127.0.0.1:7832")
 PROFILE_NAME = os.environ.get("PROFILE", "laptop")
@@ -115,6 +117,10 @@ def main():
         log("cannot read the wording:", e); raise SystemExit(f"take.py: {e}")
     if HEADLESS_REAL:   # a Real recording never carries Mock wording: swap in every "<key>-real" variant, then refuse while anything about to be shown still reads as Mock
         OPENING_SLIDE, CLOSING_SLIDE, STEPS, SLIDES = captions.real_wording(OPENING_SLIDE, CLOSING_SLIDE, STEPS, SLIDES)
+        if MA6_APPROVAL != "lab-ciba":   # another MA6 variant: its own wording, or no take
+            k6 = f"ma6-{MA6_APPROVAL}"
+            if f"{k6}-real" not in STEPS or f"{k6}-real" not in SLIDES: raise SystemExit(f"take.py: no '{k6}-real' slide and step in video/captions.md for MA6_APPROVAL={MA6_APPROVAL}")
+            STEPS["ma6"] = STEPS[f"{k6}-real"]; SLIDES["ma6"] = SLIDES[f"{k6}-real"]
         used = {"opening": OPENING_SLIDE if not RECIPE["opening"] else SLIDES.get(RECIPE["opening"]), "closing": CLOSING_SLIDE, "compare": SLIDES.get("compare"), "observability": SLIDES.get("observability")}
         for uc in SCENES: used[f"slide {uc.lower()}"] = SLIDES.get(uc.lower()); used[f"step {uc.lower()}"] = STEPS.get(uc.lower())
         if RECIPE["signin"] and not DETAIL: used["step signin"] = STEPS.get("signin")
@@ -426,7 +432,7 @@ def main():
             set_proof(uc)   # the strip counts THIS scene's run from the moment its caption is up (it used to lag one scene behind: the run was only counted at the next scene)
             if HEADLESS_REAL and uc in claims.UNCHECKED: result.setdefault("claims_unchecked", {})[uc] = claims.UNCHECKED[uc]   # a claim no hop can show: not checked, listed for a person
             if HEADLESS_REAL:   # the captions of this scene claim an outcome (claims.py): check it against the live run's own hops BEFORE any caption is recorded as if the run had shown it
-                met, expected, saw = claims.check(uc, obs_last["hops"]) if obs_last["hops"] else (False, claims.SAYS[claims.CLAIMS.get(uc)], "no run record was captured")
+                met, expected, saw = claims.check(uc, obs_last["hops"], approval=MA6_APPROVAL) if obs_last["hops"] else (False, claims.SAYS[claims.CLAIMS.get(uc)], "no run record was captured")
                 result.setdefault("claims", {})[uc] = dict(expected=expected, saw=saw, met=met)
                 if not met:
                     why = f"{uc}: the captions claim {expected}; the live run showed {saw}. That is the tenant's policy, not something the take can change or fake."
