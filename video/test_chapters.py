@@ -41,6 +41,9 @@ class RailLabels(unittest.TestCase):
             title = re.search(r"^# Slide: " + sid.lower() + r"-real\n+## Title\n(.+)$", md, re.M).group(1)
             self.assertIn(short.lower(), title.lower(), sid)   # the rail repeats approved words, it adds none
             self.assertEqual(rail_label(sid, title, real=True), short)
+        for key in ("ma6-authorize-real", "ma6-privilege-hitl-real"):   # MA6's Real name is in every variant's approved title, and a Real MA6 rail never shows the amount
+            title = re.search(r"^# Slide: " + key + r"\n+## Title\n(.+)$", md, re.M).group(1)
+            self.assertIn(RAIL_SHORT_REAL["MA6"].lower(), title.lower(), key); self.assertNotIn("$", rail_label("MA6", title, real=True))
         self.assertEqual(rail_label("MA2", "x"), RAIL_SHORT["MA2"])   # Mock is unchanged
         self.assertEqual(rail_label("MA1", "MA1 · The passenger books", real=True), RAIL_SHORT["MA1"])   # a scene with no Real name keeps its own
         src = open(os.path.join(here, "take.py")).read()
