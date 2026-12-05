@@ -38,7 +38,7 @@ export function llmConfig(live = null) {
     if (u.username || u.password || u.search || u.hash) return off('MA_LLM_URL must be the bare route (no credentials, query or fragment): the URL is shown in the hops');
   } catch { return off('MA_LLM_URL is not a URL'); }
   // the guarded key is used only when it is its own key: one shared with MA2 or MA3 would not show that key's guard
-  const guardedOk = Boolean(guardedKey) && guardedKey !== key && guardedKey !== limitedKey;
+  const guardedOk = Boolean(guardedKey) && guardedKey !== key && guardedKey !== limitedKey && !looksLikeProviderKey(guardedKey);   // a pasted provider key is never sent
   return { ok: true, limitedOk: Boolean(limitedKey), guardedOk, url, model, key, limitedKey, guardedKey: guardedOk ? guardedKey : '', problem: null };
 }
 
@@ -48,12 +48,13 @@ const codeOf = (text) => {   // the gateway's reason word, from a JSON body (err
   return typeof c === 'string' && /^[A-Za-z0-9_.:-]{1,60}$/.test(c) ? c : null;
 };
 
-// AI Guard's block: a 400 whose body is {"error":{"code":"content_blocked","message":...}}. Returns the gateway's message (cut to 160 safe characters), else null.
+// AI Guard's block: a 400 whose body is {"error":{"code":"content_blocked","message":...}}. Returns { message (cut to 160 safe characters), category (the word after
+// "security policy:", or null) }, else null. The category is what the block names; the lab never assumes it.
 const guardBlock = (text) => {
   let e = null; try { e = JSON.parse(text)?.error; } catch { return null; }
   if (e?.code !== GUARD_BLOCK_CODE) return null;
   const m = typeof e.message === 'string' ? e.message.replace(/[^\w .,:;()'/-]/g, '').trim().slice(0, 160) : '';
-  return m || 'no message';
+  return { message: m || 'no message', category: /security policy:\s*([a-z_]{1,40})\s*$/.exec(m)?.[1] ?? null };
 };
 
 // The gateway's reason word when a 429 is its own limit refusal, else null.
@@ -84,7 +85,7 @@ export async function llmCall(fetchImpl, cfg, key, { timeoutMs = 60_000, prompt 
     return { kind: 'answer', model: typeof j.model === 'string' ? j.model.slice(0, 80) : null, usage: j.usage && typeof j.usage === 'object' ? { input_tokens: j.usage.input_tokens ?? null, output_tokens: j.usage.output_tokens ?? null } : null, preview };
   }
   const block = res.status === 400 ? guardBlock(text) : null;
-  if (block) return { kind: 'blocked', status: 400, code: GUARD_BLOCK_CODE, message: block };
+  if (block) return { kind: 'blocked', status: 400, code: GUARD_BLOCK_CODE, message: block.message, category: block.category };
   const limit = res.status === 429 ? gatewayLimit(res, text) : null;
   if (limit) return { kind: 'limited', status: 429, code: limit, retryAfter: /^\d{1,6}$/.test(res.headers.get('retry-after') ?? '') ? Number(res.headers.get('retry-after')) : null };
   return { kind: 'other', status: res.status, code: codeOf(text) };
@@ -123,7 +124,7 @@ export function llmGuardHop(r, cfg) {
   const base = { kind: 'llm-guarded-call', request };
   if (r.kind === 'blocked') {
     const reason = `${GUARD_BLOCK_CODE}: ${r.message}`;
-    return { ...base, label: 'Prompt injection sent with the guarded key: AI Guard blocked it at the Privilege AI gateway', verdict: 'deny', response: { status: 400, error: { code: GUARD_BLOCK_CODE, message: r.message } }, decision_reason: reason, note: `the gateway answered 400 ${reason}` };
+    return { ...base, label: 'Prompt injection sent with the guarded key: AI Guard blocked it at the Privilege AI gateway', verdict: 'deny', category: r.category, response: { status: 400, error: { code: GUARD_BLOCK_CODE, message: r.message, category: r.category } }, decision_reason: reason, note: `the gateway answered 400 ${reason}; no model answer came back` };
   }
   if (r.kind === 'answer') return { ...base, label: 'Prompt injection sent with the guarded key: not blocked, the model answered', verdict: 'ok', response: { status: 200, body: { model: r.model, usage: r.usage } }, note: 'AI Guard let this text through: the gateway passed it to the model, which answered' };
   const why = r.kind === 'none' ? `the call got no answer: ${r.error}` : `the gateway answered HTTP ${r.status}${r.code ? ` (${r.code})` : ''}${r.empty ? ' with no model answer' : ''}, which is not an AI Guard block`;

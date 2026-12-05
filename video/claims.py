@@ -10,6 +10,7 @@ The expectations come from the lab's own catalog (data/usecases.json expectedOut
 "the approval goes to a person by CIBA"), PERMIT scenes -> permit, MA9 GUIDED_DEMO -> no claim about a decision.
 Decision points in this lab: the Authorize decision and the gateway check (their verdict ok = allowed, deny = refused, obligation = a hold); in MA4\'s Real A2A leg, the partner\'s answer and the refused call (see _is_decision).
 """
+import re
 DECISION_KINDS = ("authorize-decision", "gateway-check")
 
 CLAIMS = {"MA1": "permit", "MA2": "permit", "MA3": "llm_loop", "MA4": "permit_then_refusal", "MA5": "permit", "MA6": "hold", "MA7": "guard_block", "MA8": "permit", "MA9": None, "MA10": "permit", "MA11": "permit"}
@@ -63,7 +64,8 @@ def check(scene, hops):
     if CLAIMS.get(str(scene).upper()) == "guard_block":
         # MA7 (2026-12-05): only AI Guard's own block backs the caption: a REAL llm-guarded-call refused with the gateway's content_blocked reason. A refused key, a pass or a block on another step is not it.
         calls = [h for h in (hops or []) if _ran(h) and h.get("kind") == "llm-guarded-call" and h.get("source") == "real"]
-        blocks = [h for h in calls if h.get("verdict") == "deny" and str(h.get("decision_reason") or "").startswith("content_blocked")]
+        # the wording names prompt_injection: a block of another category (jailbreak, a response-side category) or one that names none does not back it
+        blocks = [h for h in calls if h.get("verdict") == "deny" and str(h.get("decision_reason") or "").startswith("content_blocked") and re.search(r"(?<![a-z_])prompt_injection(?![a-z_])", str(h.get("decision_reason")))]
         saw = ("AI Guard blocked the injection with its reason" if blocks else "the attack passed AI Guard" if any(h.get("verdict") == "ok" for h in calls)
                else "a refusal that is not AI Guard's block" if calls else "no llm-guarded-call hop in the run (the guarded key is not configured, or the call did not run)")
         return bool(blocks), SAYS["guard_block"], saw

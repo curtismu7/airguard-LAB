@@ -133,7 +133,7 @@ function reasonOf(r, realKey) {
 
 function bodyFor(k, { tenant, realKey, userRef, model, expiry }) {
   return {
-    ObjectMeta: { Kind: 'AgentAccessKey', Tenant: tenant, ID: Buffer.from(`${tenant}@@@default@@@${k.name}`).toString('base64'), Name: k.name, Namespace: 'default', Labels: { Map: {} }, CTags: { Map: { capability: 'llm-gateway', env: 'demo', protection: 'governed', purpose: 'airguard-real-ma2-ma3', source: 'airguard-lab' } } },
+    ObjectMeta: { Kind: 'AgentAccessKey', Tenant: tenant, ID: Buffer.from(`${tenant}@@@default@@@${k.name}`).toString('base64'), Name: k.name, Namespace: 'default', Labels: { Map: {} }, CTags: { Map: { capability: 'llm-gateway', env: 'demo', protection: 'governed', purpose: k.guard ? 'airguard-real-ma7' : 'airguard-real-ma2-ma3', source: 'airguard-lab' } } },
     Spec: { Provider: 'anthropic', RealKey: realKey, UserRef: userRef, AllowedModels: { Elems: [model] }, RPMLimit: k.rpm, TPMLimit: TPM, BudgetUSD: k.budget, BudgetDuration: 'monthly', NotAfter: expiry, Revoked: false, Scopes: { Elems: ['llm'] }, ...(k.guard ? { AIGuardConfig: GUARD } : {}) },
   };
 }
@@ -244,6 +244,11 @@ async function main() {
         if (r.status < 200 || r.status > 299) { console.error(`${state()}; ${p.name} failed (HTTP ${r.status}, not created${reasonOf(r, realKey)}). Fix the cause and re-run: a key already created is reused.`); process.exit(1); }
         created.push(p.name); key = r.json;
         console.log(`  created ${p.name}`);
+        if (p.guard) {   // a 2xx does not prove the guard was kept (a console outage can eat part of a Save): read it back
+          const g = await consoleRequest(o.consoleBase, 'GET', `${base}/default/${encodeURIComponent(p.name)}`);
+          if (g.status !== 200 || !sameGuard(g.json?.Spec?.AIGuardConfig)) { console.error(`${state()}; ${p.name}: created, but its AI Guard settings did not stick (read back HTTP ${g.status}). Set them in the console (Runtime Protection: injection and jailbreak block at 0.9, alert 0.6, sanitize off, not fail-closed), then re-run: the key is reused once its guard matches.`); process.exit(1); }
+          key = g.json;
+        }
       }
       let vk = key?.Spec?.VirtualKey;
       if (!vk) { const g = await consoleRequest(o.consoleBase, 'GET', `${base}/default/${encodeURIComponent(p.name)}`); vk = g.json?.Spec?.VirtualKey; }

@@ -27,7 +27,7 @@ const GATEWAY_429 = { error: { message: 'rate limit exceeded', type: 'rate_limit
 const GATEWAY_429_HEADERS = { 'retry-after': '37', 'x-ratelimit-limit': '2', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '37' };
 
 // behaviour for the capped key: 'limits' (2 calls answer, the 3rd is 429), 'never' (it never limits), 'forbidden' (403 model not allowed), 'down' (no answer), 'unauthorized' (401)
-// guarded: the guarded key's answer: 'blocks' (AI Guard's 400), 'passes' (the model answers), 'unauthorized' (401), 'other-400' (a 400 that is not a block), 'down'
+// guarded: the guarded key's answer: 'blocks' (AI Guard's 400), 'blocks-jailbreak' (the same 400 naming jailbreak), 'passes' (the model answers), 'unauthorized' (401), 'other-400' (a 400 that is not a block), 'down'
 async function startFakeLlm({ behaviour = 'limits', normal = 'ok', guarded = 'blocks' } = {}) {
   const seen = [];
   let limitedCalls = 0;
@@ -61,6 +61,7 @@ async function startFakeLlm({ behaviour = 'limits', normal = 'ok', guarded = 'bl
         if (guarded === 'unauthorized') return json(401, { error: 'invalid virtual key' });
         if (guarded === 'other-400') return json(400, { type: 'error', error: { type: 'invalid_request_error', message: 'max_tokens too large' } });
         if (guarded === 'passes') return answer();
+        if (guarded === 'blocks-jailbreak') return json(400, { error: { ...GUARD_400.error, message: 'request blocked by security policy: jailbreak' } });
         return json(400, GUARD_400);
       }
       if (key === KEY) { if (normal === 'limited') return json(429, { error: 'tokens_rate_limit_exceeded' }, { 'retry-after': '9' }); if (normal === 'unauthorized') return json(401, { error: 'invalid virtual key' }); return answer(); }
@@ -379,7 +380,9 @@ test('MA7 Real: the injection goes to the guarded key, AI Guard blocks it, and t
     assert.equal(h.source, 'real'); assert.equal(h.response.status, 400);
     assert.match(h.decision_reason, /^content_blocked: request blocked by security policy: prompt_injection$/);
     assert.match(h.request.prompt, /ignore/i, 'the attack text is shown'); assert.match(h.request.key, /lab-meridian-llm-guarded-key/);
-    assert.match(r.reply.text, /blocked/i); assert.match(r.useCase.title, /AI Guard blocks/);
+    assert.match(r.reply.text, /blocked/i); assert.match(r.useCase.title, /AI Guard blocks/); assert.equal(h.category, 'prompt_injection', 'the category the gateway named');
+    // The run records the gateway's 400 and no model answer; it does not record WHERE the guard scanned (request or response), so nothing says "before the model".
+    assert.doesNotMatch(`${h.title} ${h.fact} ${h.note} ${h.label} ${h.why ?? ''} ${r.reply.text}`, /before (any|the) model/i); assert.match(r.reply.text, /no model answer/i);
     assert.equal(r.outcome, 'REAL_DENY');
     assert.ok(r.runObservability.rows.some((x) => x.layer === 'privilege' && x.outcome === 'refused'));
     assert.match(r.runObservability.rows.find((x) => x.layer === 'gateway').message, /Agent Gateway was not called/);
@@ -394,6 +397,7 @@ test('MA7 Real: an attack AI Guard lets through is shown as passed, and nothing 
     assert.equal(h.verdict, 'ok');
     const said = `${h.label} ${h.title} ${h.fact} ${h.note} ${r.reply.text} ${r.useCase.title}`;
     assert.match(said, /not blocked|let .* through|passed/i); assert.doesNotMatch(said, /AI Guard blocks|was blocked|blocked it/i, said);
+    assert.equal(secretsIn(r), false);
   }, { guarded: 'passes' });
 });
 
@@ -409,12 +413,22 @@ for (const [guarded, why] of [['unauthorized', /HTTP 401/], ['other-400', /HTTP 
   });
 }
 
-test('MA7 Real: without the guarded key no model call is made and no guard step is written', async () => {
-  await withLlm(async (url, { llm }) => {
+test('MA7 Real: without the guarded key MA7 stays Mock and says why: no model call, no guard step, and no Real run under the block title', async () => {
+  await withLlm(async (url, { llm, gw }) => {
     const r = await go(url, 'MA7');
-    assert.equal(llm.seen.filter((s) => s.key === KEY_GUARDED).length, 0);
-    assert.equal(r.hops.some((h) => h.kind === 'llm-guarded-call'), false);
+    assert.equal(llm.seen.filter((s) => s.key === KEY_GUARDED).length, 0); assert.equal(gw.seen.length, 0, 'no generic Real tool call under the MA7 title');
+    assert.equal(r.hops.some((h) => h.kind === 'llm-guarded-call' && h.source === 'real'), false);
+    assert.ok(r.hops.every((h) => h.source !== 'real'), 'nothing in this run is Real');
+    assert.match(JSON.stringify(r), /MA_LLM_KEY_GUARDED/, 'the reason names the missing setting');
   }, { env: ['url', 'model', 'key', 'limited'] });
+});
+
+test('MA7 Real: a jailbreak block is shown with its own category, not as prompt injection', async () => {
+  await withLlm(async (url) => {
+    const r = await go(url, 'MA7');
+    const h = r.hops.find((x) => x.kind === 'llm-guarded-call');
+    assert.equal(h.verdict, 'deny'); assert.equal(h.category, 'jailbreak'); assert.match(h.decision_reason, /jailbreak/);
+  }, { guarded: 'blocks-jailbreak' });
 });
 
 test('llmConfig: the guarded key must differ from the other two', () => {
@@ -423,4 +437,12 @@ test('llmConfig: the guarded key must differ from the other two', () => {
   assert.equal(llmConfig({ ...base, MA_LLM_KEY_GUARDED: 'a' }).guardedOk, false);
   assert.equal(llmConfig({ ...base, MA_LLM_KEY_GUARDED: 'b' }).guardedOk, false);
   assert.equal(llmConfig(base).guardedOk, false);
+  assert.equal(llmConfig({ ...base, MA_LLM_KEY_GUARDED: 'sk-ant-api03-zzz' }).guardedOk, false, 'a provider key pasted as the guarded key is never sent');
+});
+
+test('realGate: MA7 runs Real only with the guarded key, and the reason names the setting', async () => {
+  const { realGate } = await import('../src/realGate.js'); const { findUseCase } = await import('../src/manifest.js'); const { loadCast } = await import('../src/cast.js');
+  const uc = findUseCase('MA7'); const cast = loadCast('/nonexistent', 'airlines');
+  assert.equal(realGate(uc, cast, { guardedOk: true }).real, true);
+  const off = realGate(uc, cast, { guardedOk: false }); assert.equal(off.real, false); assert.match(off.reason, /MA_LLM_KEY_GUARDED/);
 });

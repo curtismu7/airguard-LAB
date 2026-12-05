@@ -15,7 +15,7 @@ const REAL = 'sk-ant-api03-REALKEYVALUE-ZZZ';
 const VIRT = (name) => `sk-orion-virtual-${name}-VV`;
 const CUSTODIAN = { RefKind: 'User', RefID: 'Q1VTVE9ESUFO' };
 
-async function fakeConsole({ existing = [], failSecond = false, resetSecond = false, noVirtualInPost = false, failFirst = null, deadProviderKey = false, providerStatus = null, putDrops = false, resetSecondPut = false } = {}) {
+async function fakeConsole({ existing = [], failSecond = false, resetSecond = false, noVirtualInPost = false, failFirst = null, deadProviderKey = false, providerStatus = null, putDrops = false, resetSecondPut = false, dropGuard = false } = {}) {
   const keys = new Map(existing.map((k) => [k.ObjectMeta.Name, k]));
   const log = [];
   const server = http.createServer((req, res) => {
@@ -33,7 +33,7 @@ async function fakeConsole({ existing = [], failSecond = false, resetSecond = fa
         if (failFirst) return json(failFirst.status, failFirst.body);
         if (resetSecond && keys.size > existing.length) { req.socket.destroy(); return; }
         if (failSecond && keys.size > existing.length) return json(500, { error: 'boom' });
-        const name = body.ObjectMeta.Name; const saved = { ...body, Spec: { ...body.Spec, RealKey: '', VirtualKey: VIRT(name) } }; keys.set(name, saved);
+        const name = body.ObjectMeta.Name; const { AIGuardConfig, ...kept } = body.Spec; const saved = { ...body, Spec: { ...(dropGuard ? kept : body.Spec), RealKey: '', VirtualKey: VIRT(name) } }; keys.set(name, saved);   // dropGuard: a console that silently keeps no guard
         return json(200, noVirtualInPost ? { ObjectMeta: body.ObjectMeta } : saved);
       }
       return json(404, {});
@@ -374,5 +374,23 @@ test('--update-real-key includes the guarded key when it exists and keeps its gu
   try {
     const r = await run(common(c, s, ['--update-real-key', '--apply'])); assert.equal(r.code, 0, r.all); noSecrets(r.all);
     const puts = c.log.filter((e) => e.method === 'PUT'); assert.equal(puts.length, 3); assertGuard(puts[2].body.Spec.AIGuardConfig);
+  } finally { await c.close(); }
+});
+
+test('the guarded key is read back after the create: a console that kept no guard stops the run before the .env is written', async () => {
+  const c = await fakeConsole({ existing: [lab], dropGuard: true }); const s = setup();
+  try {
+    const r = await run(common(c, s, ['--apply'])); assert.notEqual(r.code, 0); noSecrets(r.all);
+    assert.match(r.all, /lab-meridian-llm-guarded-key.*AI Guard.*(did not|not) (stick|kept|saved)/i);
+    assert.ok(!/MA_LLM_KEY/.test(fs.readFileSync(s.env, 'utf8')), 'the .env is not written');
+  } finally { await c.close(); }
+});
+
+test('the guarded key is tagged for MA7, the other two for MA2 and MA3', async () => {
+  const c = await fakeConsole({ existing: [lab] }); const s = setup();
+  try {
+    const r = await run(common(c, s, ['--apply'])); assert.equal(r.code, 0, r.all);
+    const tag = (n) => c.log.find((e) => e.method === 'POST' && e.body.ObjectMeta.Name === n).body.ObjectMeta.CTags.Map.purpose;
+    assert.equal(tag('lab-meridian-llm-guarded-key'), 'airguard-real-ma7'); assert.equal(tag('lab-meridian-llm-key'), 'airguard-real-ma2-ma3');
   } finally { await c.close(); }
 });

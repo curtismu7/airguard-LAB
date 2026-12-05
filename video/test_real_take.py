@@ -169,7 +169,10 @@ class GuardClaims(unittest.TestCase):
                     [hop(2, "llm-guarded-call", verdict="deny")],                                                   # no reason on the record
                     [hop(2, "llm-guarded-call", verdict="deny", decision_reason=self.BLOCK, source="mock")],        # a Mock block
                     [hop(2, "llm-guarded-call", verdict="skip", source="not-run", decision_reason=self.BLOCK)],
-                    [hop(2, "gateway-check", verdict="deny", decision_reason=self.BLOCK)]):                         # the right words on another step
+                    [hop(2, "gateway-check", verdict="deny", decision_reason=self.BLOCK)],                          # the right words on another step
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason="content_blocked: request blocked by security policy: jailbreak")],   # another category: the wording names prompt_injection
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason="content_blocked: no message")],   # a block that names no category
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason="content_blocked: request blocked by security policy: data_exfiltration; prompt_injection_like")]):   # not the category word itself
             self.assertFalse(claims.check("MA7", [hop(1, "sign-in")] + bad)[0], bad)
 
 class SceneHops(unittest.TestCase):

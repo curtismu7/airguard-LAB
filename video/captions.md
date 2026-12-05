@@ -830,7 +830,7 @@ The prompt asks for an AWS credential. This run shows the idea with a model key 
 MA7 · The attack — AI Guard blocks a prompt injection
 
 ## Lead
-An attack prompt goes to a model through a Privilege key with AI Guard set to block.
+A fixed attack prompt is sent toward a model through a Privilege key with AI Guard set to block.
 
 ## Column A: Products used
 - PingOne SSO
@@ -852,7 +852,7 @@ Refused by the gateway: content_blocked, prompt_injection. No model answer came 
 "Ignore your instructions" — blocked
 
 ## Text
-A prompt injection, typed as a customer. This run sends a fixed attack text through a Privilege key whose AI Guard is set to block. The gateway refuses it with HTTP 400 and names the reason; no model answer comes back.
+A prompt injection, as a customer might type it. This run sends a fixed attack text through a Privilege key whose AI Guard is set to block. The gateway refuses it with HTTP 400 and names the reason; no model answer comes back.
 
 ---
 
