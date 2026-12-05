@@ -201,9 +201,10 @@ const REAL_HOP_TEXT = {
 // a door call reads as approved only when a hold came first and the retry carrying its id ran.
 const DOOR_SPEC = { none: true, why: 'A real tools/call through a Privilege MCP door whose hold policy needs a person. The door answers 403 with a request id and Privilege asks the approvers named in the policy (PingID push or the console\'s HITL Requests page). A retry carrying the newest request id runs once it is approved; each held answer mints a new id.', failure: 'Letting the agent decide when a refund is big enough to need a person: the agent can talk itself out of asking.' };
 const REAL_HOP_FN = {
+  'ciba-authorize': (h) => (h.verdict === 'ok' ? null : { title: 'CIBA request: not accepted', fact: 'no approval was requested' }),
   'ciba-poll': (h) => (h.verdict === 'ok' ? null : h.verdict === 'held' ? { title: 'CIBA: waiting for the approval', fact: 'approval requested, not yet given' } : { title: 'CIBA: no approval', fact: 'not approved on this run' }),
   'privilege-hitl-hold': () => ({ title: 'Held by the Privilege door (real)', fact: 'the hold policy waits for a person', spec: DOOR_SPEC }),
-  'privilege-hitl-call': (h) => ({ spec: DOOR_SPEC, ...(h.verdict === 'ok' ? (h.approved ? { title: 'Approved call through the Privilege door (real)', fact: 'ran after a person approved it' } : { title: 'Call through the Privilege door (real)', fact: 'ran with no hold' })
+  'privilege-hitl-call': (h) => ({ spec: DOOR_SPEC, ...(h.verdict === 'ok' ? (h.approved ? { title: 'Call through the Privilege door after its hold (real)', fact: 'ran on a retry carrying the held request\'s id' } : { title: 'Call through the Privilege door (real)', fact: 'ran with no hold' })
     : { title: 'Call through the Privilege door: did not run', fact: h.verdict === 'deny' ? 'refused or failed' : 'no approval or no usable answer' }) }),
 };
 // A hop of these kinds that was not answered keeps the real explanation but not the answered title and fact (a failed call never reads as answered or as sent).
@@ -243,7 +244,8 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           push({ kind: 'ciba-poll', label: 'CIBA poll: the approval arrived; PingOne issued the CIBA token', from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(), response: { note: 'the approver completed the authentication on their own authenticator' } });
           return { approved: true };
         }
-        if (p.error !== 'authorization_pending' && p.error !== 'slow_down') { pollError = p.error; break; }
+        if (p.error === 'slow_down') { init.interval = (init.interval || 5) + 5; continue; }
+        if (p.error !== 'authorization_pending') { pollError = p.error; break; }
       }
       const note = pollError === 'access_denied' ? 'the approver declined (access_denied)' : pollError ? `the CIBA poll failed: ${cleanFree(String(pollError), 120)}` : `the approval did not arrive within ${waitText()}`;
       push({ kind: 'ciba-poll', label: 'CIBA poll: no approval', from: 'bff', to: 'idp', verdict: 'deny', traceparent: tp(), note });
@@ -552,6 +554,13 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           return runEnvelope({ uc: { ...uc, title }, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: blocked ? 'REAL_DENY' : passed ? 'REAL_PERMIT' : 'REAL_TOOL_ERROR', reply: { who: 'Agent', text }, gatewayTrace: [] });
         }
       }
+      // MA6 with an invalid approval setting never runs the refund (the gate refuses it too; the settings are re-read between the gate and the run).
+      if (uc.id === 'MA6' && !ma6Approval(liveSettingsFor()).variant) {
+        const why = ma6Approval(liveSettingsFor()).problem;
+        push({ kind: 'ciba-authorize', label: 'Approval: not configured', from: 'bff', to: 'idp', verdict: 'deny', traceparent: tp(), note: why });
+        finishNotRun(0, `Not run: ${why}`);
+        return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: 'REAL_NOT_CONFIGURED', reply: { who: 'Agent', text: `The refund was not sent: ${why}` }, gatewayTrace: [] });
+      }
       // MA6's privilege-hitl variant (owner, 2026-12-05): the refund goes through a Privilege MCP door whose hold policy waits for a person. The approval is Privilege's own
       // (it asks the approvers in its policy); the lab only retries with the newest request id until the call runs, is refused, or the wait ends. No Agent Gateway call.
       if (uc.id === 'MA6' && ma6Approval(liveSettingsFor()).variant === 'privilege-hitl') {
@@ -585,7 +594,10 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           if (!latest) { final = { outcome: 'unknown', message: 'the hold carried no request id to retry with' }; break; }
           await sleep(3000);
           const x = await doorCall(fetchImpl, hc, { approvalId: latest, timeoutMs }); tries += 1;
-          if (x.outcome === 'held') { if (x.held.instruction_id) latest = x.held.instruction_id; continue; }
+          if (x.outcome === 'held') {   // the approval binds to the newest id: a newer hold with no usable id cannot be released by retrying an older one
+            if (!x.held.instruction_id) { final = { outcome: 'unknown', message: 'a newer hold carried no usable request id, and the approval binds to the newest one: the lab stopped retrying' }; break; }
+            latest = x.held.instruction_id; continue;
+          }
           final = x; break;
         }
         if (!final) {
@@ -594,9 +606,9 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           return end('REAL_HITL_INCOMPLETE', `The refund did not run: ${note}.`, false);
         }
         const ran = final.outcome === 'executed';
-        push({ kind: 'privilege-hitl-call', approved: ran, label: ran ? `Privilege door: the approved call ran (retry ${tries} carried the newest request id)` : `Privilege door: the call did not run after the hold`, from: 'agent', to: 'privilege', verdict: VERDICT[final.outcome], traceparent: tp(),
-          request: req(latest), response: { status: final.status ?? null, ...(ran ? { summary: final.summary } : {}) }, note: ran ? 'a person approved the request in Privilege, and the retry carrying its id ran' : final.message });
-        return end(OUTCOME[final.outcome], ran ? `The refund call ran after the approval in Privilege: ${final.summary || 'the tool answered'}` : `The refund did not run: ${final.message}`, ran);
+        push({ kind: 'privilege-hitl-call', approved: ran, label: ran ? `Privilege door: the held call ran on retry ${tries}, which carried the newest request id` : `Privilege door: the call did not run after the hold`, from: 'agent', to: 'privilege', verdict: VERDICT[final.outcome], traceparent: tp(),
+          request: req(latest), response: { status: final.status ?? null, ...(ran ? { summary: final.summary } : {}) }, note: ran ? 'the retry carrying the held request\'s id ran: Privilege released the hold' : final.message });
+        return end(OUTCOME[final.outcome], ran ? `The refund call ran on a retry carrying the held request's id: ${final.summary || 'the tool answered'}` : `The refund did not run: ${final.message}`, ran);
       }
       // MA5's Real path: the badge is the owner's Privilege Agent Registry, read live over the local
       // console API. The hops show the read and the badge fields (name, scopes, custodian, expiry —
@@ -772,8 +784,10 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
     const call = pre ? null : await gs.callTool(tool, args);
     if (call) { calls.push(call); seen.push({ title: `tools/call ${tool}`, call }); }
     const last = call ?? pre;
-    const m = mapped(last);
+    let m = mapped(last);
     const audit = parseAuditTrail(last.headers['x-gw-audit-trail']);
+    // MA6's approval is real (2026-12-05): the generic hold note ("the approval is simulated in this lab") is not true for it.
+    if (variant6 && last.kind === 'hold') m = { ...m, note: variant6 === 'authorize' ? 'The gateway held the call for a person. The lab asks for the approval by CIBA next.' : variant6 === 'lab-ciba' ? 'The gateway held the call for a person, after the lab had already collected an approval by CIBA. The lab does not ask again.' : m.note };
     const decisionOutcome = last.kind === 'deny' ? 'DENY' : last.kind === 'hold' ? 'HOLD' : last.kind === 'ok' ? 'PERMIT' : last.kind === 'token' ? 'TOKEN REFUSED' : 'NO ANSWER';
     push({
       kind: 'authorize-decision', label: `Authorize decision: ${decisionOutcome}, read from the gateway's answer to tools/call`, from: 'gateway', to: 'authorize', verdict: last.kind === 'ok' ? 'ok' : last.kind === 'hold' ? 'held' : 'deny', traceparent: last.traceparent,
@@ -786,9 +800,9 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
     // The approval itself happens on the approver's registered authenticator (FIDO2 passkey today,
     // PingID push once enrolled) — the phone screen mirrors the state, it does not fake the approval.
     if (variant6 === 'authorize' && cibaConfigured(liveSettingsFor())) {
+      // Only a held call, or a refusal that asks for an approval, starts one. A call the gateway let through has already run: asking now would run the refund twice.
       const needsApproval = last.kind === 'hold'
-        || (audit?.decision && /ciba|hitl|approval/i.test(JSON.stringify(audit.parsed ?? audit.raw ?? '')))
-        || (last.kind === 'deny' && /ciba|approval|hitl/i.test(m.note ?? ''));
+        || (last.kind === 'deny' && (/ciba|approval|hitl/i.test(m.note ?? '') || (audit && /ciba|hitl|approval/i.test(JSON.stringify(audit.parsed ?? audit.raw ?? '')))));
       if (needsApproval) {
         let cibaNote = null;
         const a = await cibaApproval({ push, tp, session, askedBy: 'gateway-hold' });

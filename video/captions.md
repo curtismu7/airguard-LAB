@@ -863,7 +863,7 @@ This run asks for the approval before it calls the refund tool. PingOne reaches 
 MA6 · A refund the gateway's policy holds
 
 ## Lead
-The Agent Gateway's policy holds the refund call until a person approves by CIBA.
+The Agent Gateway's policy holds the refund call; the lab collects an approval by CIBA and sends the same call again.
 
 ## Column A: Products used
 - PingOne SSO
@@ -903,12 +903,12 @@ The refund call goes through a Privilege door whose policy waits for an approver
 - PingOne Privilege (MCP door, hold policy)
 
 ## Column B: The value
-- The door held the call, naming its policy
-- The approval happened in Privilege
-- The approved retry ran
+- The door held the call
+- The lab waited; it approves nothing itself
+- The retry carrying the held request's id ran
 
 ## Verdict
-Held by Privilege; it ran only after approval.
+Held by Privilege; it ran only when Privilege released it.
 
 ---
 
@@ -918,7 +918,7 @@ Held by Privilege; it ran only after approval.
 The Privilege door holds a refund
 
 ## Text
-This run sends the refund call through a Privilege door. The door holds it and Privilege asks its approver; the lab retries with the newest request id, and the call runs once approved.
+This run sends the refund call through a Privilege door. The door holds it for Privilege's approvers; the lab retries with the newest request id, and the call runs once Privilege releases it.
 
 ---
 

@@ -30,9 +30,10 @@ async function withMa6(fn, { variant = '', ciba = { start: 'ok', poll: 'approve'
   fs.writeFileSync(envFile, `${lines.join('\n')}\n`, { mode: 0o600 });
   const was = process.env.MA_ENV_FILE; process.env.MA_ENV_FILE = envFile;
   // The approval wait is 3 minutes live; here a short one, and a sleep that does not wait the poll interval.
+  const slept = [];   // what the lab ASKED to sleep (the fake sleeps 2 ms): the live pacing is checked from this
   const real = createReal({ config: realConfig(fullSettingsFor(gw.url, { MA_GATEWAY_SCOPE: SCOPE, MA_AGENT_SCOPE: AGENT_SCOPE }), { MA_LIVE_TEST_BASE: p1.base }), missing: [], wanted: true,
-    sleep: () => new Promise((r) => setTimeout(r, 2)), approvalWaitMs: 300 });
-  try { await withServer((url) => fn(url, { p1, gw, dr }), { env: { ALLOW_MOCK_SIGNIN: '1', MA_ENV_FILE: envFile }, real }); }
+    sleep: (ms) => { slept.push(ms); return new Promise((r) => setTimeout(r, 2)); }, approvalWaitMs: 300 });
+  try { await withServer((url) => fn(url, { p1, gw, dr, slept }), { env: { ALLOW_MOCK_SIGNIN: '1', MA_ENV_FILE: envFile }, real }); }
   finally { await p1.close(); await gw.close(); await dr.close(); fs.rmSync(envFile, { force: true }); if (was === undefined) delete process.env.MA_ENV_FILE; else process.env.MA_ENV_FILE = was; }
 }
 const go = async (url) => {
@@ -185,6 +186,72 @@ for (const [why, door, saysRe] of [['the door refuses the key', 'key-refused', /
     }, { variant: 'privilege-hitl', door });
   });
 }
+
+// ---- review fixes (2026-12-05) ----
+test('MA6 authorize: a PERMIT whose audit trail names an approval policy is a permit: no CIBA, and the refund is called once', async () => {
+  await withMa6(async (url, { p1, gw }) => {
+    const r = await go(url);
+    assert.equal(p1.state.cibaSeen.authorize, 0, 'no approval is asked for a call that already ran'); assert.equal(toolCalls(gw), 1, 'the refund runs once');
+    assert.ok(ran(r).includes('tool-dispatched:ok'));
+  }, { variant: 'authorize', gateway: 'permit-approval-audit' });
+});
+
+test('MA6 authorize: the held decision says the lab asks for the approval next, not that it is simulated', async () => {
+  await withMa6(async (url) => {
+    const r = await go(url);
+    const held = r.hops.find((h) => h.kind === 'authorize-decision' && h.verdict === 'held');
+    assert.doesNotMatch(held.note, /simulated/i); assert.match(held.note, /CIBA/);
+  }, { variant: 'authorize', gateway: 'hold-once' });
+});
+
+test('MA6 lab-ciba: a decline reads as declined in the observability rows, and a failed request does not read as an approval request', async () => {
+  await withMa6(async (url) => {
+    const r = await go(url);
+    assert.ok(r.runObservability.rows.some((x) => /declined/i.test(x.message)), JSON.stringify(r.runObservability.rows.map((x) => x.message)));
+    assert.ok(!r.runObservability.rows.some((x) => /did not arrive in time/i.test(x.message)));
+  }, { ciba: { start: 'ok', poll: 'deny' } });
+  await withMa6(async (url) => {
+    const r = await go(url);
+    const a = r.hops.find((h) => h.kind === 'ciba-authorize'); assert.equal(a.verdict, 'deny');
+    assert.notEqual(a.title, 'CIBA request'); assert.notEqual(a.fact, 'approval requested');
+  }, { ciba: { start: 'refuse', poll: 'approve' } });
+});
+
+test('MA6 privilege-hitl: a hold answered as HTTP 200 (pending_approval in the text) is a hold, never "executed"', async () => {
+  await withMa6(async (url, { dr }) => {
+    const r = await go(url);
+    assert.deepEqual(ran(r), ['sign-in:ok', 'privilege-hitl-hold:held', 'privilege-hitl-call:ok', 'agent-reply:ok']);
+    assert.equal(dr.seen.filter((s) => s.rpc?.method === 'tools/call').at(-1).headers['x-procyon-approval-id'], dr.state.approved);
+  }, { variant: 'privilege-hitl', door: 'holds-200', approveAfter: 2 });
+  await withMa6(async (url) => {
+    const r = await go(url);
+    assert.ok(!ran(r).includes('privilege-hitl-call:ok')); assert.doesNotMatch(r.reply.text, /ran/i);
+  }, { variant: 'privilege-hitl', door: 'holds-200', approveAfter: 999 });
+});
+
+test('MA6 privilege-hitl: a key the door echoes back never reaches the run', async () => {
+  await withMa6(async (url) => {
+    const r = await go(url);
+    assert.ok(!JSON.stringify(r).includes(DOOR_KEY)); assert.notEqual(r.hops.find((h) => h.kind === 'privilege-hitl-call').verdict, 'ok');
+  }, { variant: 'privilege-hitl', door: 'echo-key' });
+});
+
+test('MA6 privilege-hitl: a newer hold whose id is not an id stops the wait at once (the approval binds to the newest id)', async () => {
+  await withMa6(async (url, { dr }) => {
+    const r = await go(url);
+    assert.ok(dr.seen.filter((s) => s.rpc?.method === 'tools/call').length <= 2, 'no retrying with a stale id');
+    const c = r.hops.find((h) => h.kind === 'privilege-hitl-call'); assert.notEqual(c.verdict, 'ok'); assert.match(c.note, /request id/i);
+  }, { variant: 'privilege-hitl', door: 'bad-id-later' });
+});
+
+test('MA6 privilege-hitl: the retries are paced at 3 s live, and the approved call does not claim a person was seen approving', async () => {
+  await withMa6(async (url, { slept }) => {
+    const r = await go(url);
+    assert.ok(slept.length >= 2 && slept.every((ms) => ms === 3000), JSON.stringify(slept));
+    const c = r.hops.find((h) => h.kind === 'privilege-hitl-call');
+    assert.match(c.fact, /retry carrying the held request's id/i); assert.doesNotMatch(`${c.fact} ${c.note}`, /a person approved/i);
+  }, { variant: 'privilege-hitl', approveAfter: 3 });
+});
 
 // ---- settings and the gate ----
 test('ma6Approval: the default is lab-ciba; the three names are accepted; anything else is a problem in fixed words', () => {

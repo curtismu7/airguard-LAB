@@ -62,6 +62,8 @@ const parseBody = (text, ct) => {
   const t = /event-stream/.test(ct) ? (text.split('\n').filter((l) => l.startsWith('data:')).pop() ?? '').slice(5) : text;
   try { return JSON.parse(t); } catch { return null; }
 };
+// Every string taken from the door's answer loses the key, whatever echoed it (the door, a proxy or the tool behind it).
+const scrub = (o, key) => (key ? JSON.parse(JSON.stringify(o).split(key).join('[the Privilege agent key]')) : o);
 const isRpc = (b) => b !== null && typeof b === 'object' && !Array.isArray(b) && b.jsonrpc === '2.0';
 const textOf = (b) => (Array.isArray(b?.result?.content) ? b.result.content.filter((c) => c?.type === 'text').map((c) => String(c.text)).join(' ') : '');
 
@@ -73,13 +75,18 @@ export function classifyDoor(status, body, { truncated = false } = {}) {
     const d = err?.data ?? {};
     return { outcome: 'held', held: { instruction_id: ID_RE.test(String(d.instruction_id)) ? d.instruction_id : null, policy_ids: Array.isArray(d.policy_ids) ? d.policy_ids.slice(0, 5).map((p) => safe(p, 80)) : [], reason: d.reason ? safe(d.reason, 160) : null } };
   }
+  // A hold answered as a 200 whose text says pending_approval (the reference lab's inferred case: whether the tenant answers 403 or 200 is not verified). Never "executed".
+  if (status === 200 && !truncated && isRpc(body) && body.id === 1 && /pending_approval/i.test(textOf(body))) {
+    const id = /ins_[A-Za-z0-9_-]{1,60}/.exec(textOf(body))?.[0] ?? null;
+    return { outcome: 'held', held: { instruction_id: id, policy_ids: [], reason: null } };
+  }
   if (status === 401) return { outcome: 'refused', message: 'the door refused the agent key (HTTP 401)' };
   if (err?.data?.status === 'rejected' || (err && /reject|denied by approver/i.test(String(err.message)))) return { outcome: 'rejected', message: `the approver rejected the request (${safe(err.message, 120)})` };
   if (err) return { outcome: 'refused', message: `the door refused the call (HTTP ${status}: ${safe(err.message, 120)})` };
   if (status === 403) return { outcome: 'refused', message: 'the door refused the call (HTTP 403)' };
   if (status === 200) {
     if (truncated) return { outcome: 'unknown', message: 'the answer was too large to read in full, so the lab cannot say what the door did' };
-    if (!isRpc(body) || body.id !== 1 || body.result === undefined) return { outcome: 'unknown', message: 'HTTP 200, but not a JSON-RPC answer to this call (a proxy, sign-in page or wrong URL?): the lab cannot say the tool ran' };
+    if (!isRpc(body) || body.id !== 1 || !body.result || typeof body.result !== 'object') return { outcome: 'unknown', message: 'HTTP 200, but not a JSON-RPC answer to this call (a proxy, sign-in page or wrong URL?): the lab cannot say the tool ran' };
     if (body.result?.isError) return { outcome: 'tool-error', message: `the tool answered with an error: ${safe(textOf(body), 160) || 'no detail'}` };
     return { outcome: 'executed', summary: safe(textOf(body), 300) };
   }
@@ -100,11 +107,11 @@ export async function doorCall(fetchImpl, cfg, { approvalId = null, timeoutMs = 
   };
   try {
     const init = await send({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'airguard-lab', version: '1' } } });
-    if (init.status < 200 || init.status > 299) return { ...classifyDoor(init.status, init.body), status: init.status, step: 'initialize' };
+    if (init.status < 200 || init.status > 299) return scrub({ ...classifyDoor(init.status, init.body), status: init.status, step: 'initialize' }, cfg.key);
     if (init.sid) session = init.sid;
     await send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     const out = await send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: cfg.tool, arguments: cfg.args } }, approvalId ? { [APPROVAL_HEADER.toLowerCase()]: approvalId } : {});
-    return { ...classifyDoor(out.status, out.body, { truncated: out.truncated }), status: out.status, step: 'tools/call' };
+    return scrub({ ...classifyDoor(out.status, out.body, { truncated: out.truncated }), status: out.status, step: 'tools/call' }, cfg.key);
   } catch (e) {
     const why = e?.name === 'TimeoutError' || e?.name === 'AbortError' ? `no answer in ${Math.round(timeoutMs / 1000)} s` : safe(e?.cause?.code ?? e?.code ?? 'the door could not be reached', 60);
     return { outcome: 'unreachable', message: `the door did not answer (${why})` };

@@ -103,7 +103,7 @@ function realEvents(run) {
     switch (h.kind) {
       case 'sign-in': add('person', 'signin', h.verdict === 'ok' ? 'allowed' : refusedOrInfo, h.verdict === 'ok' ? 'PingOne answered the sign-in (pi.flow); the lab holds the answer' : 'PingOne did not complete the sign-in', 'PingOne (API response)'); break;
       case 'ciba-authorize': add('person', 'approval', 'info', h.verdict === 'ok' ? 'PingOne accepted the CIBA request (bc-authorize); the approval is on the approver\'s own authenticator' : 'PingOne did not accept the CIBA request', 'PingOne (API response)'); break;
-      case 'ciba-poll': if (h.verdict === 'ok') add('person', 'approval', 'allowed', 'PingOne issued the CIBA token: the approver approved', 'PingOne (API response)'); else if (h.verdict === 'deny') add('person', 'approval', 'info', 'The approval did not arrive in time', 'PingOne (API response)'); break;
+      case 'ciba-poll': if (h.verdict === 'ok') add('person', 'approval', 'allowed', 'PingOne issued the CIBA token: the approver approved', 'PingOne (API response)'); else if (h.verdict === 'deny') add('person', 'approval', 'info', `The approval did not complete (${text(h.note, 120) || 'no reason recorded'})`, 'PingOne (API response)'); break;
       case 'actor-token': case 'live-actor-token': add('agent', 'agent', h.verdict === 'ok' ? 'allowed' : refusedOrInfo, h.verdict === 'ok' ? 'PingOne issued the agent its own client-credentials token' : 'PingOne did not issue the agent token', 'PingOne (API response)'); break;
       case 'token-exchange': {
         exchanges += 1;
@@ -136,7 +136,7 @@ function realEvents(run) {
       }
       case 'privilege-hitl-hold': add('privilege', 'approval', 'info', 'The Privilege door held the call for a person\'s approval (its hold policy)', 'Privilege MCP door (API response)'); break;
       case 'privilege-hitl-call':   // MA6's privilege-hitl variant: the door's own answer to the call (after the approval, or with no hold)
-        if (h.verdict === 'ok') add('privilege', 'tool', 'allowed', h.approved ? 'The Privilege door ran the call after a person approved it' : 'The Privilege door ran the call with no hold', 'Privilege MCP door (API response)');
+        if (h.verdict === 'ok') add('privilege', 'tool', 'allowed', h.approved ? 'The Privilege door ran the held call on a retry carrying its request id' : 'The Privilege door ran the call with no hold', 'Privilege MCP door (API response)');
         else if (h.verdict === 'deny') add('privilege', 'tool', 'refused', `The Privilege door did not run the call (${text(h.note, 120)})`, 'Privilege MCP door (API response)');
         break;
       case 'a2a-mismatch-probe':   // MA4's refused call: a real second call with an invalid credential; only a hop that really ran is a row (a skipped one is not-run)

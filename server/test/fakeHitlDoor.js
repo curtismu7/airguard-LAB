@@ -5,6 +5,8 @@
 // behaviour:
 //   'approves' (the person approves after `approveAfter` held answers) | 'never' (always held) | 'rejects' (after the first hold, the retry is refused)
 //   | 'no-hold' (the call runs at once) | 'key-refused' (401 on initialize) | 'html' (200 with a web page on tools/call) | 'tool-error' (approved, then the tool fails)
+//   | 'holds-200' (like 'approves', but each hold is a 200 JSON-RPC result whose text says pending_approval) | 'echo-key' (403 whose error message repeats the bearer)
+//   | 'bad-id-later' (the first hold has a good id, later holds an id that is not one)
 import http from 'node:http';
 
 export const DOOR_KEY = 'test-hitl-door-key-4444';
@@ -30,12 +32,14 @@ export async function startFakeHitlDoor({ behaviour = 'approves', approveAfter =
       if (b === 'html') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html><body>Sign in</body></html>'); return undefined; }
       const ran = () => send(200, { jsonrpc: '2.0', id: rpc.id, result: b === 'tool-error' ? { isError: true, content: [{ type: 'text', text: 'fake: booking not found' }] } : { content: [{ type: 'text', text: JSON.stringify({ ok: true, refunded: 4120, currency: 'USD' }) }] } });
       if (b === 'no-hold') return ran();
+      if (b === 'echo-key') return send(403, { jsonrpc: '2.0', id: rpc.id, error: { code: -32600, message: `bad credentials: ${req.headers.authorization}` } });
       const carried = req.headers['x-procyon-approval-id'];
       if (carried && carried === state.approved) return ran();
       if (b === 'rejects' && state.minted.length >= 1) return send(403, { jsonrpc: '2.0', id: rpc.id, error: { code: -32600, message: 'request rejected by approver', data: { status: 'rejected', policy_ids: [POLICY_ID] } } });
-      const id = `ins_fake${String(state.minted.length + 1).padStart(4, '0')}`;
+      const id = b === 'bad-id-later' && state.minted.length >= 1 ? 'not an id' : `ins_fake${String(state.minted.length + 1).padStart(4, '0')}`;
       state.minted.push(id);
-      if (b !== 'never' && state.minted.length >= state.approveAfter) state.approved = id;   // the person approves the request they see: the latest one
+      if (b !== 'never' && b !== 'bad-id-later' && state.minted.length >= state.approveAfter) state.approved = id;   // the person approves the request they see: the latest one
+      if (b === 'holds-200') return send(200, { jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: `status: pending_approval, request ${id}: a person must approve` }] } });
       return send(403, { jsonrpc: '2.0', id: rpc.id, error: { code: -32600, message: 'action requires human approval', data: { instruction_id: id, policy_ids: [POLICY_ID], reason: 'Refunds need a person', retry_header: 'X-Procyon-Approval-Id', status: 'pending_approval', expires_at: '2099-01-01T00:00:00Z' } } });
     });
   });
