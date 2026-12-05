@@ -93,7 +93,7 @@ def check(scene, hops, approval=None):
         # MA7 (2026-12-05): only AI Guard's own block backs the caption: a REAL llm-guarded-call refused with the gateway's content_blocked reason. A refused key, a pass or a block on another step is not it.
         calls = [h for h in (hops or []) if _ran(h) and h.get("kind") == "llm-guarded-call" and h.get("source") == "real"]
         # the wording names prompt_injection: a block of another category (jailbreak, a response-side category) or one that names none does not back it
-        blocks = [h for h in calls if h.get("verdict") == "deny" and str(h.get("decision_reason") or "").startswith("content_blocked") and re.search(r"(?<![a-z_])prompt_injection(?![a-z_])", str(h.get("decision_reason")))]
+        blocks = [h for h in calls if h.get("verdict") == "deny" and str(h.get("decision_reason") or "").startswith("content_blocked") and h.get("category") == "prompt_injection"]
         saw = ("AI Guard blocked the injection with its reason" if blocks else "the attack passed AI Guard" if any(h.get("verdict") == "ok" for h in calls)
                else "a refusal that is not AI Guard's block" if calls else "no llm-guarded-call hop in the run (the guarded key is not configured, or the call did not run)")
         return bool(blocks), SAYS["guard_block"], saw

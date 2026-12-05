@@ -428,6 +428,7 @@ test('MA7 Real: a jailbreak block is shown with its own category, not as prompt 
     const r = await go(url, 'MA7');
     const h = r.hops.find((x) => x.kind === 'llm-guarded-call');
     assert.equal(h.verdict, 'deny'); assert.equal(h.category, 'jailbreak'); assert.match(h.decision_reason, /jailbreak/);
+    assert.doesNotMatch(r.useCase.title, /prompt injection/i); assert.match(r.useCase.title, /category jailbreak/);   // review 2026-12-05: the title names what the block named
   }, { guarded: 'blocks-jailbreak' });
 });
 

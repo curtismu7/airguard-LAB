@@ -75,10 +75,10 @@ export function classifyDoor(status, body, { truncated = false } = {}) {
     const d = err?.data ?? {};
     return { outcome: 'held', held: { instruction_id: ID_RE.test(String(d.instruction_id)) ? d.instruction_id : null, policy_ids: Array.isArray(d.policy_ids) ? d.policy_ids.slice(0, 5).map((p) => safe(p, 80)) : [], reason: d.reason ? safe(d.reason, 160) : null } };
   }
-  // A hold answered as a 200 whose text says pending_approval (the reference lab's inferred case: whether the tenant answers 403 or 200 is not verified). Never "executed".
+  // A 200 whose text says pending_approval is never "executed" and never a hold either: a tool's own answer can say it, and retrying a call that already ran would run it twice.
+  // (The reference lab inferred 200 holds; whether the tenant answers a hold as 403 or 200 is not verified. Only the observed 403 shape above is a hold.)
   if (status === 200 && !truncated && isRpc(body) && body.id === 1 && /pending_approval/i.test(textOf(body))) {
-    const id = /ins_[A-Za-z0-9_-]{1,60}/.exec(textOf(body))?.[0] ?? null;
-    return { outcome: 'held', held: { instruction_id: id, policy_ids: [], reason: null } };
+    return { outcome: 'unknown', message: 'HTTP 200 whose text mentions pending_approval: the lab cannot tell a hold from a tool answer that says it, so it does not retry (a retry could run the call twice)' };
   }
   if (status === 401) return { outcome: 'refused', message: 'the door refused the agent key (HTTP 401)' };
   if (err?.data?.status === 'rejected' || (err && /reject|denied by approver/i.test(String(err.message)))) return { outcome: 'rejected', message: `the approver rejected the request (${safe(err.message, 120)})` };
@@ -103,7 +103,8 @@ export async function doorCall(fetchImpl, cfg, { approvalId = null, timeoutMs = 
     if (body.method !== 'initialize') headers['mcp-protocol-version'] = PROTOCOL;
     const res = await fetchImpl(cfg.url, { method: 'POST', headers, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs), body: JSON.stringify(body) });
     const { text, truncated } = await readBounded(res, maxBytes);
-    return { status: res.status, sid: res.headers.get('mcp-session-id'), body: parseBody(text, res.headers.get('content-type') || ''), truncated };
+    // The key leaves the parsed answer before classifyDoor cuts or filters any string: a cut or filtered key would no longer match the scrub.
+    return { status: res.status, sid: res.headers.get('mcp-session-id'), body: scrub(parseBody(text.split(cfg.key).join('[the Privilege agent key]'), res.headers.get('content-type') || ''), cfg.key), truncated };
   };
   try {
     const init = await send({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'airguard-lab', version: '1' } } });

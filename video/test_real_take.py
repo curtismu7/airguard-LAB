@@ -152,7 +152,7 @@ class GuardClaims(unittest.TestCase):
     """MA7 Real (2026-12-05): the prompt injection is blocked by AI Guard on the guarded Privilege model key, with the gateway's own content_blocked reason."""
     BLOCK = "content_blocked: request blocked by security policy: prompt_injection"
     def test_ai_guards_own_block_is_the_claim(self):
-        ran = [hop(1, "sign-in"), hop(2, "llm-guarded-call", verdict="deny", decision_reason=self.BLOCK), hop(3, "agent-reply")]
+        ran = [hop(1, "sign-in"), hop(2, "llm-guarded-call", verdict="deny", decision_reason=self.BLOCK, category="prompt_injection"), hop(3, "agent-reply")]
         met, expected, saw = claims.check("MA7", ran); self.assertTrue(met, saw); self.assertIn("content_blocked", expected)
     def test_anything_else_is_not_the_claim(self):
         for bad in ([hop(2, "llm-guarded-call")],                                                                   # the attack passed
@@ -163,7 +163,9 @@ class GuardClaims(unittest.TestCase):
                     [hop(2, "gateway-check", verdict="deny", decision_reason=self.BLOCK)],                          # the right words on another step
                     [hop(2, "llm-guarded-call", verdict="deny", decision_reason="content_blocked: request blocked by security policy: jailbreak")],   # another category: the wording names prompt_injection
                     [hop(2, "llm-guarded-call", verdict="deny", decision_reason="content_blocked: no message")],   # a block that names no category
-                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason="content_blocked: request blocked by security policy: data_exfiltration; prompt_injection_like")]):   # not the category word itself
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason="content_blocked: request blocked by security policy: data_exfiltration; prompt_injection_like")],   # not the category word itself
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason="content_blocked: request blocked by security policy: jailbreak (prompt_injection score 0.41)", category=None)],   # the word in free text: the recorded category decides
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason=self.BLOCK, category="jailbreak")]):   # the recorded category is another one
             self.assertFalse(claims.check("MA7", [hop(1, "sign-in")] + bad)[0], bad)
 
 class Ma6Approval(unittest.TestCase):

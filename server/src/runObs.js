@@ -102,7 +102,7 @@ function realEvents(run) {
     const refusedOrInfo = st !== null && st >= 400 && st < 500 ? 'refused' : 'info';
     switch (h.kind) {
       case 'sign-in': add('person', 'signin', h.verdict === 'ok' ? 'allowed' : refusedOrInfo, h.verdict === 'ok' ? 'PingOne answered the sign-in (pi.flow); the lab holds the answer' : 'PingOne did not complete the sign-in', 'PingOne (API response)'); break;
-      case 'ciba-authorize': add('person', 'approval', 'info', h.verdict === 'ok' ? 'PingOne accepted the CIBA request (bc-authorize); the approval is on the approver\'s own authenticator' : 'PingOne did not accept the CIBA request', 'PingOne (API response)'); break;
+      case 'ciba-authorize': add('person', 'approval', 'info', h.verdict === 'ok' ? 'PingOne accepted the CIBA request (bc-authorize); the approval is on the approver\'s own authenticator' : `The CIBA request got no usable answer (${text(h.note, 120) || 'no reason recorded'})`, h.verdict === 'ok' ? 'PingOne (API response)' : 'the lab (what it received)'); break;
       case 'ciba-poll': if (h.verdict === 'ok') add('person', 'approval', 'allowed', 'PingOne issued the CIBA token: the approver approved', 'PingOne (API response)'); else if (h.verdict === 'deny') add('person', 'approval', 'info', `The approval did not complete (${text(h.note, 120) || 'no reason recorded'})`, 'PingOne (API response)'); break;
       case 'actor-token': case 'live-actor-token': add('agent', 'agent', h.verdict === 'ok' ? 'allowed' : refusedOrInfo, h.verdict === 'ok' ? 'PingOne issued the agent its own client-credentials token' : 'PingOne did not issue the agent token', 'PingOne (API response)'); break;
       case 'token-exchange': {

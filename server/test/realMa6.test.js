@@ -10,7 +10,7 @@ import { createReal, realConfig } from '../src/real.js';
 import { realGate } from '../src/realGate.js';
 import { findUseCase } from '../src/manifest.js';
 import { loadCast } from '../src/cast.js';
-import { ma6Approval, hitlConfig } from '../src/hitl.js';
+import { ma6Approval, hitlConfig, doorCall } from '../src/hitl.js';
 import { post, run, withServer } from './helpers.js';
 import { DEMO_PASSWORD, SCOPE, AGENT_SCOPE, USER_SUB, CIBA_CLIENT_ID, CIBA_CLIENT_SECRET, AUTH_REQ_ID, fullSettingsFor, startFakePingOne } from './fakePingone.js';
 import { startFakeGateway } from './fakeGateway.js';
@@ -217,16 +217,30 @@ test('MA6 lab-ciba: a decline reads as declined in the observability rows, and a
   }, { ciba: { start: 'refuse', poll: 'approve' } });
 });
 
-test('MA6 privilege-hitl: a hold answered as HTTP 200 (pending_approval in the text) is a hold, never "executed"', async () => {
+test('MA6 privilege-hitl: an HTTP 200 whose text says pending_approval is neither "executed" nor a hold: the lab does not retry (review 2026-12-05: a retry could run the call twice)', async () => {
   await withMa6(async (url, { dr }) => {
     const r = await go(url);
-    assert.deepEqual(ran(r), ['sign-in:ok', 'privilege-hitl-hold:held', 'privilege-hitl-call:ok', 'agent-reply:ok']);
-    assert.equal(dr.seen.filter((s) => s.rpc?.method === 'tools/call').at(-1).headers['x-procyon-approval-id'], dr.state.approved);
+    assert.equal(dr.seen.filter((s) => s.rpc?.method === 'tools/call').length, 1, 'one call, no retry');
+    assert.ok(!ran(r).includes('privilege-hitl-call:ok')); assert.ok(!ran(r).includes('privilege-hitl-hold:held')); assert.doesNotMatch(r.reply.text, /\bran\b/i);
   }, { variant: 'privilege-hitl', door: 'holds-200', approveAfter: 2 });
-  await withMa6(async (url) => {
-    const r = await go(url);
-    assert.ok(!ran(r).includes('privilege-hitl-call:ok')); assert.doesNotMatch(r.reply.text, /ran/i);
-  }, { variant: 'privilege-hitl', door: 'holds-200', approveAfter: 999 });
+});
+
+test('doorCall: a long door key, or one with characters the step filter drops, never reaches the result even in part (review 2026-12-05)', async () => {
+  const key = ['pk', 'Zx9+Qm/Lr7=Tt'.repeat(6), 'Vv~Ww+Yy=='].join('_');
+  const res = (status, body, h = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...h } });
+  const fetchImpl = async (_u, init) => {
+    const rpc = JSON.parse(init.body);
+    if (rpc.method === 'initialize') return res(200, { jsonrpc: '2.0', id: 0, result: {} }, { 'mcp-session-id': 's1' });
+    if (rpc.method === 'notifications/initialized') return new Response(null, { status: 202 });
+    return res(403, { jsonrpc: '2.0', id: 1, error: { code: -32600, message: `bad credentials: ${init.headers.authorization} were not accepted`, data: { reason: `key ${key}` } } });
+  };
+  const out = await doorCall(fetchImpl, { url: 'https://door.example.test/mcp', key, tool: 'refund', args: {} });
+  const s = JSON.stringify(out);
+  assert.ok(!s.includes(key));
+  // compare letters and digits only, so a piece that lost its + / = ~ to the step filter is still found
+  const alnum = (t) => t.replace(/[^A-Za-z0-9]/g, ''); const flat = alnum(s); const k = alnum(key);
+  for (let i = 0; i + 10 <= k.length; i += 1) assert.ok(!flat.includes(k.slice(i, i + 10)), `a 10-character piece of the key at ${i}`);
+  assert.equal(out.outcome, 'refused');
 });
 
 test('MA6 privilege-hitl: a key the door echoes back never reaches the run', async () => {

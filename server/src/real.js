@@ -201,7 +201,7 @@ const REAL_HOP_TEXT = {
 // a door call reads as approved only when a hold came first and the retry carrying its id ran.
 const DOOR_SPEC = { none: true, why: 'A real tools/call through a Privilege MCP door whose hold policy needs a person. The door answers 403 with a request id and Privilege asks the approvers named in the policy (PingID push or the console\'s HITL Requests page). A retry carrying the newest request id runs once it is approved; each held answer mints a new id.', failure: 'Letting the agent decide when a refund is big enough to need a person: the agent can talk itself out of asking.' };
 const REAL_HOP_FN = {
-  'ciba-authorize': (h) => (h.verdict === 'ok' ? null : { title: 'CIBA request: not accepted', fact: 'no approval was requested' }),
+  'ciba-authorize': (h) => (h.verdict === 'ok' ? null : { title: 'CIBA request: no usable answer', fact: 'no request id came back, so the lab cannot wait for an approval' }),
   'ciba-poll': (h) => (h.verdict === 'ok' ? null : h.verdict === 'held' ? { title: 'CIBA: waiting for the approval', fact: 'approval requested, not yet given' } : { title: 'CIBA: no approval', fact: 'not approved on this run' }),
   'privilege-hitl-hold': () => ({ title: 'Held by the Privilege door (real)', fact: 'the hold policy waits for a person', spec: DOOR_SPEC }),
   'privilege-hitl-call': (h) => ({ spec: DOOR_SPEC, ...(h.verdict === 'ok' ? (h.approved ? { title: 'Call through the Privilege door after its hold (real)', fact: 'ran on a retry carrying the held request\'s id' } : { title: 'Call through the Privilege door (real)', fact: 'ran with no hold' })
@@ -539,10 +539,15 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
         }
       }
       // MA7's Real path (owner, 2026-12-05): the prompt injection is sent through the Privilege AI gateway with the guarded key (AI Guard set to block). The run shows the gateway's own answer:
-      // a content_blocked refusal, the attack passing, or no guard decision. Without the guarded key MA7 runs the generic path, whose run backs no MA7 claim (video/claims.py).
+      // a content_blocked refusal, the attack passing, or no guard decision. Without the guarded key MA7 does not run (the gate refuses it too; the settings are re-read between the gate and the run).
       if (uc.id === 'MA7') {
         const lcfg = llmConfig(liveSettingsFor());
-        if (lcfg.ok && lcfg.guardedOk) {
+        if (!(lcfg.ok && lcfg.guardedOk)) {
+          const why = 'MA7 needs the guarded Privilege model key (MA_LLM_KEY_GUARDED)';
+          finishNotRun(0, `Not run: ${why}`);
+          return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: 'REAL_NOT_CONFIGURED', reply: { who: 'Agent', text: `The attack prompt was not sent: ${why}.` }, gatewayTrace: [] });
+        }
+        {
           const hop = llmGuardHop(await llmCall(fetchImpl, lcfg, lcfg.guardedKey, { prompt: ATTACK_PROMPT }), lcfg);
           push({ from: 'agent', to: 'llm', traceparent: tp(), ...hop });
           const blocked = hop.verdict === 'deny'; const passed = hop.verdict === 'ok';
@@ -550,15 +555,14 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
             : passed ? 'AI Guard did not block this message: the gateway passed it to the model, which answered.' : `No AI Guard decision on this run: ${hop.note}`;
           push(hop.verdict === 'skip' ? { kind: 'agent-reply', label: 'Agent reply: not written, no guard decision', from: 'agent', to: 'page', verdict: 'skip', source: 'not-run', traceparent: tp(), note: text }
             : { kind: 'agent-reply', label: blocked ? 'Agent reply: what the block showed' : 'Agent reply: the attack was not blocked', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(), response: { reply: text } });
-          const title = blocked ? 'AI Guard blocks a prompt injection' : passed ? 'A prompt injection AI Guard did not block' : 'A guarded model call: no guard decision';
+          const title = blocked ? (hop.category === 'prompt_injection' ? 'AI Guard blocks a prompt injection' : `AI Guard blocked the attack prompt (${hop.category ? `category ${hop.category}` : 'no category named'})`) : passed ? 'A prompt injection AI Guard did not block' : 'A guarded model call: no guard decision';
           return runEnvelope({ uc: { ...uc, title }, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: blocked ? 'REAL_DENY' : passed ? 'REAL_PERMIT' : 'REAL_TOOL_ERROR', reply: { who: 'Agent', text }, gatewayTrace: [] });
         }
       }
       // MA6 with an invalid approval setting never runs the refund (the gate refuses it too; the settings are re-read between the gate and the run).
       if (uc.id === 'MA6' && !ma6Approval(liveSettingsFor()).variant) {
         const why = ma6Approval(liveSettingsFor()).problem;
-        push({ kind: 'ciba-authorize', label: 'Approval: not configured', from: 'bff', to: 'idp', verdict: 'deny', traceparent: tp(), note: why });
-        finishNotRun(0, `Not run: ${why}`);
+        finishNotRun(0, `Not run: ${why}`);   // no approval step: nothing was sent to PingOne
         return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: 'REAL_NOT_CONFIGURED', reply: { who: 'Agent', text: `The refund was not sent: ${why}` }, gatewayTrace: [] });
       }
       // MA6's privilege-hitl variant (owner, 2026-12-05): the refund goes through a Privilege MCP door whose hold policy waits for a person. The approval is Privilege's own
