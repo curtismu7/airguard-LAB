@@ -792,6 +792,38 @@ The prompt asks about weather. This run asks a model a flight question through P
 
 ---
 
+# Slide: ma10-real
+
+## Title
+MA10 · A model call with a Privilege key
+
+## Lead
+The agent calls a model with a Privilege virtual key, not the model provider's key.
+
+## Column A: Products used
+- PingOne SSO
+- PingOne Privilege (AI gateway)
+
+## Column B: The value
+- The agent sends a Privilege virtual key
+- The gateway accepts it; a model answers
+- Shown with a model key, not an AWS one
+
+## Verdict
+The gateway accepted the virtual key, and the model answered.
+
+---
+
+# Step: ma10-real
+
+## Title
+A model call with a Privilege key
+
+## Text
+The prompt asks for an AWS credential. This run shows the idea with a model key instead: the agent sends a Privilege virtual key, the gateway accepts it, and a model answers a fixed question.
+
+---
+
 # Slide: observability-real
 
 ## Style

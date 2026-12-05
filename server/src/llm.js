@@ -82,6 +82,18 @@ export function llmPlanHop(r, cfg) {
   return { ...skip(label, r.kind === 'none' ? `the LLM call got no answer: ${r.error}` : `the LLM gateway answered HTTP ${r.status}${r.code ? ` (${r.code})` : ''}${r.empty ? ' with no model answer' : ''} to the plan call`), kind: 'llm-plan' };
 }
 
+// MA10 (owner, 2026-12-03): the agent calls a model with a Privilege virtual key, not the provider's. A guard, not a proof: a configured key in Anthropic's own format is not sent.
+export const looksLikeProviderKey = (key) => /^sk-ant-/.test(String(key ?? ''));
+export function llmBrokeredHop(r, cfg) {
+  const label = `Model call with a Privilege virtual key (${LLM_KEY_NAME}), through the Privilege AI gateway`;
+  const base = { kind: 'llm-brokered-call', label };
+  // What an answer shows: the Privilege route accepted the key as one of its own virtual keys (it refuses a key it does not know) and a model answered. Nothing about what else the agent holds.
+  if (r.kind === 'answer') return { ...base, verdict: 'ok', request: shown(cfg, LLM_KEY_NAME), response: { status: 200, body: { model: r.model, usage: r.usage } }, note: 'the Privilege AI gateway accepted the virtual key and returned a model answer' };
+  const why = r.kind === 'not-sent' ? 'the configured key looks like an Anthropic API key (sk-ant-), not a Privilege virtual key, so nothing was sent'
+    : r.kind === 'none' ? `the LLM call got no answer: ${r.error}` : `the LLM gateway answered HTTP ${r.status}${r.code ? ` (${r.code})` : ''}${r.empty ? ' with no model answer' : ''}`;
+  return { ...base, ...skip(label, why), kind: 'llm-brokered-call' };
+}
+
 // MA3's loop: up to LOOP_MAX calls on the capped key, stopping at the first call that is not an answer. Returns hop partials in order.
 export async function llmLoop(fetchImpl, cfg, { max = LOOP_MAX } = {}) {
   const hops = [];

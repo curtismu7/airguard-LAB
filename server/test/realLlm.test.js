@@ -13,7 +13,7 @@ import { post, run, withServer } from './helpers.js';
 import { DEMO_PASSWORD, SCOPE, AGENT_SCOPE, fullSettingsFor, startFakePingOne } from './fakePingone.js';
 import { startFakeGateway } from './fakeGateway.js';
 import { eventsOf } from '../src/runObs.js';
-import { llmConfig, llmCall, llmLoop } from '../src/llm.js';
+import { llmConfig, llmCall, llmLoop, looksLikeProviderKey } from '../src/llm.js';
 
 const KEY = 'test-normal-key-1111';
 const KEY_LIMITED = 'test-limited-key-2222';
@@ -284,3 +284,40 @@ test("MA3's refused model call logs under the Privilege layer too, and the gatew
   });
 });
 
+test('looksLikeProviderKey: an Anthropic key is not a virtual key', () => {
+  assert.equal(looksLikeProviderKey('sk-ant-api03-abc'), true); assert.equal(looksLikeProviderKey('test-normal-key-1111'), false); assert.equal(looksLikeProviderKey(''), false);
+});
+
+// MA10 Real (owner, 2026-12-03): the agent calls a model holding only a Privilege virtual key; it no longer books a flight.
+test('MA10 Real: one call with the virtual key through the Privilege AI gateway, and no tool call', async () => {
+  await withLlm(async (url, { llm, gw }) => {
+    const r = await go(url, 'MA10');
+    assert.deepEqual(r.hops.map((h) => `${h.kind}:${h.verdict}`), ['sign-in:ok', 'llm-brokered-call:ok', 'agent-reply:ok'], JSON.stringify(kinds(r)));
+    assert.equal(llm.seen.length, 1); assert.equal(llm.seen[0].key, KEY); assert.equal(gw.seen.length, 0, 'no MCP call, so no flight is booked');
+    const h = r.hops[1];
+    assert.equal(h.source, 'real'); assert.equal(h.response.status, 200); assert.match(h.title, /virtual key/i); assert.doesNotMatch(JSON.stringify(h), /AWS|inject/i);
+    assert.match(r.reply.text, /virtual key/i);
+    assert.equal(r.useCase.title, 'A model call with a Privilege virtual key', 'the run is not headed by the catalog\'s credential-broker title');
+    assert.doesNotMatch(JSON.stringify(r), new RegExp(`${KEY}|${KEY_LIMITED}`));
+    // what the run can show: the Privilege route accepted the key and a model answered. It cannot show what else the agent holds, or that it never sees the provider key.
+    const said = `${h.title} ${h.fact} ${h.note} ${JSON.stringify(h.spec)} ${r.reply.text} ${r.useCase.title}`;
+    assert.match(h.note, /accepted/);
+    assert.doesNotMatch(said, /\bnever\b|\bonly\b|no provider key|holds no|has no provider/i);
+  });
+});
+
+test('MA10 Real: a refused call is said as it was, and nothing reads as brokered or answered', async () => {
+  await withLlm(async (url) => {
+    const r = await go(url, 'MA10');
+    const h = r.hops.find((x) => x.kind === 'llm-brokered-call');
+    assert.equal(h.verdict, 'skip'); assert.equal(h.source, 'not-run'); assert.match(h.note, /HTTP 401/);
+    assert.equal(r.hops.at(-1).verdict, 'skip');
+    assert.doesNotMatch(`${h.title} ${h.fact} ${h.note} ${JSON.stringify(h.spec)} ${r.reply.text}`, /model answered|the model answers\b|\bnever\b/i, 'a failed call never reads as answered');
+  }, { normal: 'unauthorized' });
+});
+
+test('looksLikeProviderKey is a guard, not a proof: what it refuses is said as a format match', async () => {
+  const { llmBrokeredHop } = await import('../src/llm.js');
+  const h = llmBrokeredHop({ kind: 'not-sent' }, { url: 'https://gw.invalid/llm/anthropic', model: 'm' });
+  assert.match(h.note, /looks like an Anthropic API key/); assert.doesNotMatch(h.note, /is a provider key/);
+});

@@ -13,25 +13,33 @@ export const CP_LAYERS = [
 
 // One scene's view of the control plane: every layer listed, the ones this scene
 // exercises marked HOT with the catalog's own productRoles sentence for the slice.
-export default function ControlPlaneRail({ uc }) {
+export default function ControlPlaneRail({ uc: scene, real = false }) {
+  // Real MA10 makes a model-key call, not the brokered AWS credential the catalog describes: none of that scene's catalog claims is shown beside the run.
+  const otherStory = real && scene?.id === "MA10";
+  const uc = otherStory ? null : scene;
   const roles = uc?.productRoles || null;
   const hotCount = roles ? CP_LAYERS.filter((l) => roles[l.key]).length : 0;
   return (
     <aside className="cprail" aria-label="Agentic Trust Control Plane" data-testid="cp-rail" data-scene={hotCount ? uc.id : undefined}>
       <p className="kicker">Agentic Trust Control Plane{uc ? ` · ${uc.id}` : ""}</p>
-      <ol className="cprail__layers">
-        {CP_LAYERS.map((l) => {
-          const slice = roles?.[l.key] || null;
-          return (
-            <li key={l.key} className="cprail__layer" data-hot={slice ? "true" : undefined} data-testid={`cp-${l.key}`}>
-              <b>{l.id}</b>
-              <span>{slice || l.blurb}</span>
-              {slice ? <Tag state="info">this scene</Tag> : null}
-            </li>
-          );
-        })}
-      </ol>
-      {!uc && <p className="muted">Pick a scene to see which layers it exercises.</p>}
+      {/* Real MA10 shows no layer list either: its general text speaks of stored secrets and injection beside a run that shows neither. */}
+      {!otherStory && (
+        <ol className="cprail__layers">
+          {CP_LAYERS.map((l) => {
+            const slice = roles?.[l.key] || null;
+            return (
+              <li key={l.key} className="cprail__layer" data-hot={slice ? "true" : undefined} data-testid={`cp-${l.key}`}>
+                <b>{l.id}</b>
+                <span>{slice || l.blurb}</span>
+                {slice ? <Tag state="info">this scene</Tag> : null}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {!scene && <p className="muted">Pick a scene to see which layers it exercises.</p>}
+      {otherStory && <p className="muted" data-testid="cp-catalog-note">The catalog describes a brokered AWS credential for this scene. This Real run shows only the model-key call: see its steps.</p>}
+      {uc && real && <p className="muted" data-testid="cp-catalog-note">This panel describes the product, from the catalog; it is not what this run did. A Real run shows only what its own steps record.</p>}
       {uc && (
         <>
           <p className="kicker">Talk track</p>
