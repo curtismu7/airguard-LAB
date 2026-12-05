@@ -203,5 +203,21 @@ class RealRecipe(unittest.TestCase):
         self.assertTrue(ok, msg); self.assertEqual(t, 125)   # two scenes at the fastest shared speed, slides held their reading time: 125 s (the Mock short is 155 s for three scenes, predicted by a rehearsal)
         self.assertEqual(lengths.target_for("short", False), 155)
 
+class RealTakePage(unittest.TestCase):
+    def test_a_real_take_hides_the_step_details_teaching_column(self):
+        # the "RFC info" column is general teaching text ("Each verdict has a decision id ...") that the run itself does not show
+        src = open(os.path.join(os.path.dirname(__file__), "take.py")).read()
+        block = src[src.index("if HEADLESS_REAL:   # the side panel beside the run"):]
+        block = block[: block.index("ctx.add_init_script(\"window.__pillText")]
+        lines = src.splitlines()
+        at = next(i for i, l in enumerate(lines) if "localStorage.setItem('cal.ev.rfcInfo', '0')" in l)
+        head = next(i for i in range(at, -1, -1) if lines[i].lstrip().startswith("if ") or lines[i].lstrip().startswith("with "))
+        self.assertTrue(lines[head].strip().startswith("if HEADLESS_REAL:"), lines[head])   # only a Real take: Mock takes keep the column
+        indent = lambda l: len(l) - len(l.lstrip())
+        self.assertGreater(indent(lines[at]), indent(lines[head]))
+        self.assertTrue(all(indent(l) > indent(lines[head]) for l in lines[head + 1: at] if l.strip()))   # nothing between leaves the if body
+        panel = open(os.path.join(os.path.dirname(__file__), "..", "web", "src", "evidence", "StepDetailPanel.jsx")).read()
+        self.assertIn('const RFC_KEY = "cal.ev.rfcInfo"', panel)   # the key the panel reads; a rename would silently show the column again
+
 if __name__ == "__main__":
     unittest.main()

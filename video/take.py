@@ -148,6 +148,8 @@ def main():
         ctx.add_init_script("window.__cmScale = " + json.dumps(SCALE) + ";")
         if HEADLESS_REAL:   # the side panel beside the run is catalog text about the product (routing, rewrites, injection): a Real take shows only what the run shows
             ctx.add_init_script("document.addEventListener('DOMContentLoaded', () => { const st = document.createElement('style'); st.textContent = '.cprail,[data-catalog],.agno [data-side=cp]{display:none !important} .agno:has(.cprail){grid-template-columns:auto 6px minmax(0,1fr) !important}'; document.documentElement.appendChild(st); });")
+            # the step detail's "RFC info" column is general teaching text ("Each verdict has a decision id ..."), not what this run showed: start it closed
+            ctx.add_init_script("try { localStorage.setItem('cal.ev.rfcInfo', '0'); } catch (e) {}")
         ctx.add_init_script("window.__rail = " + json.dumps(RAIL) + ";")
         ctx.add_init_script("window.__pillText = " + json.dumps("SAMPLE: simulated stand-in, not a live run" if SAMPLE and not HEADLESS_REAL else None) + ";")
         ctx.add_init_script(overlay_script())
@@ -481,7 +483,7 @@ def main():
         if not DETAIL and RECIPE["signin"]: bubble("signin", target='[data-testid="mode-select"]', prefer="below")
         for uc in SCENES:
             scene_labels[uc] = chapters.scene_label((SLIDES.get(uc.lower()) or {}).get("title") or uc) or uc
-            rail_labels[uc] = chapters.rail_label(uc, (SLIDES.get(uc.lower()) or {}).get("title") or uc) or uc
+            rail_labels[uc] = chapters.rail_label(uc, (SLIDES.get(uc.lower()) or {}).get("title") or uc, real=HEADLESS_REAL) or uc
         marks.append((0.0, "Intro"))
         for uc in SCENES:
             slide = SLIDES.get(uc.lower())
