@@ -82,7 +82,7 @@ export const COMPOSE_ENV = {
     // ... and MA4's Real A2A hop (optional): the partner agent endpoint.
     'MA_A2A_URL',
     // ... and MA2/MA3's Real LLM route (optional): the Privilege AI gateway URL, the one allowed model and the two virtual keys (secrets, by substitution only).
-    'MA_LLM_URL', 'MA_LLM_MODEL', 'MA_LLM_KEY', 'MA_LLM_KEY_LIMITED',
+    'MA_LLM_URL', 'MA_LLM_MODEL', 'MA_LLM_KEY', 'MA_LLM_KEY_LIMITED', 'MA_LLM_KEY_GUARDED',
     'MA_OBS_URL'],
   fixed: ['PORT', 'MA_BIND', 'MA_PUBLISH', 'ALLOW_MOCK_SIGNIN', 'MA_DEPLOY_MODE', 'MA_LIVE_FROM_ENV', 'NODE_EXTRA_CA_CERTS'],
 };

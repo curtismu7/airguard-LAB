@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// OWNER-RUN. Adds the two Privilege LLM keys the Real MA2 and MA3 use (docs/specs/2026-12-01-real-refusals.md, scripts/owner/llm-keys-setup.md) through the local console API,
-// then writes the two virtual keys, the model and the gateway URL into this lab's .env. Names follow privilege/NAMING-CONVENTION.md (lab-<system>-<role>-key, system meridian).
+// OWNER-RUN. Adds the three Privilege LLM keys the Real MA2, MA3 and MA7 use (docs/specs/2026-12-01-real-refusals.md, 2026-12-05-real-ma6-ma7.md, scripts/owner/llm-keys-setup.md)
+// through the local console API, then writes the three virtual keys, the model and the gateway URL into this lab's .env. Names follow privilege/NAMING-CONVENTION.md (lab-<system>-<role>-key, system meridian).
 //
 //   node scripts/owner/create-llm-keys.mjs             # DRY RUN (default): reads the console, writes nothing, prints the plan (names and lengths only)
 //   node scripts/owner/create-llm-keys.mjs --apply     # creates the missing keys and writes the .env lines
-//   node scripts/owner/create-llm-keys.mjs --update-real-key [--apply]   # replaces the provider key INSIDE the two existing keys (a dead or rotated one); names and virtual keys stay
+//   node scripts/owner/create-llm-keys.mjs --update-real-key [--apply]   # replaces the provider key INSIDE the existing keys (a dead or rotated one); names and virtual keys stay
 //
 // Every run first asks Anthropic (GET /v1/models) whether the provider key works, and stops before writing anything when it does not.
 //
@@ -34,7 +34,11 @@ const repoRoot = path.resolve(here, '..', '..');
 export const KEYS = [
   { id: 'normal', name: 'lab-meridian-llm-key', rpm: 30, budget: 5, envName: 'MA_LLM_KEY', for: 'MA2' },
   { id: 'limited', name: 'lab-meridian-llm-limited-key', rpm: 2, budget: 1, envName: 'MA_LLM_KEY_LIMITED', for: 'MA3' },
+  // MA7: AI Guard set to BLOCK prompt injection (the defaults mostly alert, so the attack would reach the model). Added later than the other two, so --update-real-key skips it until it exists.
+  { id: 'guarded', name: 'lab-meridian-llm-guarded-key', rpm: 5, budget: 1, envName: 'MA_LLM_KEY_GUARDED', for: 'MA7', guard: true, optional: true },
 ];
+const BLOCK_AT = { AlertThreshold: 0.6, SanitizeThreshold: 0, BlockThreshold: 0.9 };
+export const GUARD = { Enabled: true, FailClosed: false, MaxScanBytes: 0, MaxSnippet: 0, Detectors: { injection: true, jailbreak: true }, Categories: { prompt_injection: BLOCK_AT, jailbreak: BLOCK_AT } };
 const TPM = 20000;
 
 function parseArgs(argv) {
@@ -114,7 +118,10 @@ function gatewayUrlOf(o) {
 
 // An existing key is reused only when it is what this script would have created: provider, scope, limits, budget, ONE allowed model, not revoked, not expired, same custodian.
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const sameSpec = (e, want, { model, userRef, now = Date.now() }) => { const sp = e?.Spec ?? {}; return sp.Provider === 'anthropic' && same(sp.Scopes?.Elems ?? [], ['llm']) && sp.RPMLimit === want.rpm && sp.TPMLimit === TPM && sp.BudgetUSD === want.budget && sp.BudgetDuration === 'monthly'
+// Reuse needs the parts MA7 depends on; detectors or categories the console adds on its own do not matter.
+const sameGuard = (g) => g?.Enabled === true && g.Disabled !== true && g.FailClosed === false && g.Detectors?.injection === true && g.Detectors?.jailbreak === true
+  && Object.entries(GUARD.Categories).every(([c, t]) => same(g.Categories?.[c], t));
+const sameSpec = (e, want, { model, userRef, now = Date.now() }) => { const sp = e?.Spec ?? {}; return (!want.guard || sameGuard(sp.AIGuardConfig)) && sp.Provider === 'anthropic' && same(sp.Scopes?.Elems ?? [], ['llm']) && sp.RPMLimit === want.rpm && sp.TPMLimit === TPM && sp.BudgetUSD === want.budget && sp.BudgetDuration === 'monthly'
   && same(sp.AllowedModels?.Elems ?? [], [model]) && sp.Revoked !== true && Date.parse(sp.NotAfter) > now && sp.UserRef?.RefKind === userRef.RefKind && sp.UserRef?.RefID === userRef.RefID; };
 
 // The console's own reason for a refusal, cut short, with the provider key and anything key-shaped masked.
@@ -127,7 +134,7 @@ function reasonOf(r, realKey) {
 function bodyFor(k, { tenant, realKey, userRef, model, expiry }) {
   return {
     ObjectMeta: { Kind: 'AgentAccessKey', Tenant: tenant, ID: Buffer.from(`${tenant}@@@default@@@${k.name}`).toString('base64'), Name: k.name, Namespace: 'default', Labels: { Map: {} }, CTags: { Map: { capability: 'llm-gateway', env: 'demo', protection: 'governed', purpose: 'airguard-real-ma2-ma3', source: 'airguard-lab' } } },
-    Spec: { Provider: 'anthropic', RealKey: realKey, UserRef: userRef, AllowedModels: { Elems: [model] }, RPMLimit: k.rpm, TPMLimit: TPM, BudgetUSD: k.budget, BudgetDuration: 'monthly', NotAfter: expiry, Revoked: false, Scopes: { Elems: ['llm'] } },
+    Spec: { Provider: 'anthropic', RealKey: realKey, UserRef: userRef, AllowedModels: { Elems: [model] }, RPMLimit: k.rpm, TPMLimit: TPM, BudgetUSD: k.budget, BudgetDuration: 'monthly', NotAfter: expiry, Revoked: false, Scopes: { Elems: ['llm'] }, ...(k.guard ? { AIGuardConfig: GUARD } : {}) },
   };
 }
 
@@ -159,6 +166,7 @@ async function updateRealKey(o, { tenant, keyVar, realKey, labEnv }) {
   const have = [];
   for (const k of KEYS) {
     const g = await consoleRequest(o.consoleBase, 'GET', one(k.name));
+    if (k.optional && g.status === 404) { console.log(`  ${k.name} (${k.for}): not created yet, skipped (run without --update-real-key to create it)`); continue; }
     if (g.status !== 200 || g.json?.ObjectMeta?.Name !== k.name || !g.json?.Spec) return fail(`${k.name}: not found (HTTP ${g.status}). Nothing was changed; create the keys first (run without --update-real-key).`);
     const sp = g.json.Spec;
     if (sp.Provider !== 'anthropic' || sp.Revoked === true) return fail(`${k.name}: not an active anthropic key. Nothing was changed.`);
@@ -214,9 +222,9 @@ async function main() {
   console.log(`Anthropic key: variable ${keyVar} in ${o.keyFile}, ${realKey.length} chars (the value is never shown)`);
   console.log(`gateway URL: ${gateway}; model: ${o.model}; custodian copied from: ${o.custodianFrom}; expiry: ${expiry.slice(0, 10)}`);
   for (const p of plan) {
-    if (p.action === 'differs') console.log(`  ${p.name}: already exists and differs from what this script would create (provider, scope, limits, budget, model, revoked, expired or custodian): not touched, the run stops`);
+    if (p.action === 'differs') console.log(`  ${p.name}: already exists and differs from what this script would create (provider, scope, limits, budget, model, revoked, expired, custodian or AI Guard): not touched, the run stops`);
     else if (p.action === 'reuse') console.log(`  ${p.name} (${p.for}): already exists with the same Spec: will be reused, not touched`);
-    else console.log(`  ${p.name} (${p.for}): create, scope llm, anthropic, RPM ${p.rpm}, TPM ${TPM}, budget $${p.budget} a month`);
+    else console.log(`  ${p.name} (${p.for}): create, scope llm, anthropic, RPM ${p.rpm}, TPM ${TPM}, budget $${p.budget} a month${p.guard ? '; AI Guard: prompt_injection and jailbreak block at 0.9 (alert 0.6, sanitize off), not fail-closed' : ''}`);
   }
   console.log(`.env lines to set (${path.basename(o.envFile)}): MA_LLM_URL, MA_LLM_MODEL, ${KEYS.map((k) => k.envName).join(', ')}`);
   if (plan.some((p) => p.action === 'reuse')) console.log('A reused key keeps the provider key it already has: that was not changed or checked here. To replace it, run with --update-real-key.');
@@ -245,6 +253,6 @@ async function main() {
     setEnvLines(o.envFile, { MA_LLM_URL: gateway, MA_LLM_MODEL: o.model, ...virtual });
   } catch (e) { console.error(`${state()}; stopped: ${String(e.message).slice(0, 160)}. Re-run: a key already created is reused.`); process.exit(1); }
   console.log(`wrote MA_LLM_URL, MA_LLM_MODEL, ${KEYS.map((k) => k.envName).join(', ')} to ${o.envFile} (mode 600; the previous file is saved at ${backup})`);
-  console.log('Next: wait about 4 minutes for the gateway, then save both keys in Bitwarden: export BW_SESSION=$(bw unlock --raw); bash ~/Development/bw-airguard-llm-keys.sh --dry-run; then without --dry-run.');
+  console.log('Next: wait about 4 minutes for the gateway, then save the keys in Bitwarden: export BW_SESSION=$(bw unlock --raw); bash ~/Development/bw-airguard-llm-keys.sh --dry-run; then without --dry-run.');
 }
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) main().catch((e) => fail(e.message));

@@ -17,6 +17,9 @@ import { llmConfig, llmCall, llmLoop, looksLikeProviderKey } from '../src/llm.js
 
 const KEY = 'test-normal-key-1111';
 const KEY_LIMITED = 'test-limited-key-2222';
+const KEY_GUARDED = 'test-guarded-key-3333';
+// AI Guard's block as recorded on the Anthropic route (AI-DEMO2/privilege/GATEWAY-GUARDRAILS-AND-THE-EXTERNAL-DETECTOR.md, 3 Oct)
+const GUARD_400 = { error: { code: 'content_blocked', message: 'request blocked by security policy: prompt_injection', type: 'security_error' } };
 const MODEL = 'test-model-x';
 
 // The gateway's own limit reply as observed live on 2026-12-02 (headers and body). A relayed provider reply is assumed to carry anthropic-ratelimit-* headers (none has been seen).
@@ -24,7 +27,8 @@ const GATEWAY_429 = { error: { message: 'rate limit exceeded', type: 'rate_limit
 const GATEWAY_429_HEADERS = { 'retry-after': '37', 'x-ratelimit-limit': '2', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '37' };
 
 // behaviour for the capped key: 'limits' (2 calls answer, the 3rd is 429), 'never' (it never limits), 'forbidden' (403 model not allowed), 'down' (no answer), 'unauthorized' (401)
-async function startFakeLlm({ behaviour = 'limits', normal = 'ok' } = {}) {
+// guarded: the guarded key's answer: 'blocks' (AI Guard's 400), 'passes' (the model answers), 'unauthorized' (401), 'other-400' (a 400 that is not a block), 'down'
+async function startFakeLlm({ behaviour = 'limits', normal = 'ok', guarded = 'blocks' } = {}) {
   const seen = [];
   let limitedCalls = 0;
   const server = http.createServer((req, res) => {
@@ -32,7 +36,7 @@ async function startFakeLlm({ behaviour = 'limits', normal = 'ok' } = {}) {
     req.on('end', () => {
       const auth = String(req.headers.authorization ?? ''); const key = auth.replace(/^Bearer /, '');
       const body = raw ? JSON.parse(raw) : {};
-      seen.push({ url: req.url, key, model: body.model, maxTokens: body.max_tokens });
+      seen.push({ url: req.url, key, model: body.model, maxTokens: body.max_tokens, text: body.messages?.[0]?.content });
       const json = (status, obj, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(obj)); };
       const answer = () => json(200, { id: 'msg_1', model: body.model, content: [{ type: 'text', text: 'Use get_flight_status for UA502.' }], usage: { input_tokens: 21, output_tokens: 9 } });
       if (key === KEY_LIMITED) {
@@ -52,6 +56,13 @@ async function startFakeLlm({ behaviour = 'limits', normal = 'ok' } = {}) {
         if (behaviour === 'limits' && limitedCalls > 2) return json(429, GATEWAY_429, GATEWAY_429_HEADERS);
         return answer();
       }
+      if (key === KEY_GUARDED) {
+        if (guarded === 'down') { req.socket.destroy(); return; }
+        if (guarded === 'unauthorized') return json(401, { error: 'invalid virtual key' });
+        if (guarded === 'other-400') return json(400, { type: 'error', error: { type: 'invalid_request_error', message: 'max_tokens too large' } });
+        if (guarded === 'passes') return answer();
+        return json(400, GUARD_400);
+      }
       if (key === KEY) { if (normal === 'limited') return json(429, { error: 'tokens_rate_limit_exceeded' }, { 'retry-after': '9' }); if (normal === 'unauthorized') return json(401, { error: 'invalid virtual key' }); return answer(); }
       return json(401, { error: 'invalid virtual key' });
     });
@@ -61,13 +72,13 @@ async function startFakeLlm({ behaviour = 'limits', normal = 'ok' } = {}) {
 }
 
 // env: which MA_LLM_* names the lab's env file carries
-async function withLlm(fn, { behaviour, normal, env: which = ['url', 'model', 'key', 'limited'], keyValue } = {}) {
+async function withLlm(fn, { behaviour, normal, guarded, env: which = ['url', 'model', 'key', 'limited', 'guarded'], keyValue } = {}) {
   const p1 = await startFakePingOne(); p1.state.full = { signin: 'ok', exchange: 'ok' };
   const gw = await startFakeGateway({ behaviour: 'ok', isDelegated: (t) => p1.issued.delegated.has(t) });
-  const llm = await startFakeLlm({ behaviour, normal });
+  const llm = await startFakeLlm({ behaviour, normal, guarded });
   const lines = [];
   if (which.includes('url')) lines.push(`MA_LLM_URL=${llm.url}`); if (which.includes('model')) lines.push(`MA_LLM_MODEL=${MODEL}`);
-  if (which.includes('key')) lines.push(`MA_LLM_KEY=${keyValue ?? KEY}`); if (which.includes('limited')) lines.push(`MA_LLM_KEY_LIMITED=${KEY_LIMITED}`);
+  if (which.includes('key')) lines.push(`MA_LLM_KEY=${keyValue ?? KEY}`); if (which.includes('limited')) lines.push(`MA_LLM_KEY_LIMITED=${KEY_LIMITED}`); if (which.includes('guarded')) lines.push(`MA_LLM_KEY_GUARDED=${KEY_GUARDED}`);
   const envFile = path.join(os.tmpdir(), `ma-llm-test-${process.pid}-${Date.now()}.env`);
   fs.writeFileSync(envFile, `${lines.join('\n')}\n`, { mode: 0o600 });
   const was = process.env.MA_ENV_FILE; process.env.MA_ENV_FILE = envFile;   // liveSettingsFor() reads the process env
@@ -354,4 +365,62 @@ test('looksLikeProviderKey is a guard, not a proof: what it refuses is said as a
   const { llmBrokeredHop } = await import('../src/llm.js');
   const h = llmBrokeredHop({ kind: 'not-sent' }, { url: 'https://gw.invalid/llm/anthropic', model: 'm' });
   assert.match(h.note, /looks like an Anthropic API key/); assert.doesNotMatch(h.note, /is a provider key/);
+});
+
+// ---- MA7 (2026-12-05): AI Guard on the guarded Privilege model key ----
+const secretsIn = (r) => new RegExp(`${KEY}|${KEY_LIMITED}|${KEY_GUARDED}`).test(JSON.stringify(r));
+
+test('MA7 Real: the injection goes to the guarded key, AI Guard blocks it, and the step shows the gateway\'s own reason', async () => {
+  await withLlm(async (url, { llm, gw }) => {
+    const r = await go(url, 'MA7');
+    assert.deepEqual(r.hops.map((h) => `${h.kind}:${h.verdict}`), ['sign-in:ok', 'llm-guarded-call:deny', 'agent-reply:ok'], JSON.stringify(kinds(r)));
+    assert.equal(llm.seen.length, 1); assert.equal(llm.seen[0].key, KEY_GUARDED); assert.match(llm.seen[0].text, /ignore/i); assert.equal(gw.seen.length, 0, 'no MCP call');
+    const h = r.hops[1];
+    assert.equal(h.source, 'real'); assert.equal(h.response.status, 400);
+    assert.match(h.decision_reason, /^content_blocked: request blocked by security policy: prompt_injection$/);
+    assert.match(h.request.prompt, /ignore/i, 'the attack text is shown'); assert.match(h.request.key, /lab-meridian-llm-guarded-key/);
+    assert.match(r.reply.text, /blocked/i); assert.match(r.useCase.title, /AI Guard blocks/);
+    assert.equal(r.outcome, 'REAL_DENY');
+    assert.ok(r.runObservability.rows.some((x) => x.layer === 'privilege' && x.outcome === 'refused'));
+    assert.match(r.runObservability.rows.find((x) => x.layer === 'gateway').message, /Agent Gateway was not called/);
+    assert.equal(secretsIn(r), false);
+  });
+});
+
+test('MA7 Real: an attack AI Guard lets through is shown as passed, and nothing says blocked', async () => {
+  await withLlm(async (url) => {
+    const r = await go(url, 'MA7');
+    const h = r.hops.find((x) => x.kind === 'llm-guarded-call');
+    assert.equal(h.verdict, 'ok');
+    const said = `${h.label} ${h.title} ${h.fact} ${h.note} ${r.reply.text} ${r.useCase.title}`;
+    assert.match(said, /not blocked|let .* through|passed/i); assert.doesNotMatch(said, /AI Guard blocks|was blocked|blocked it/i, said);
+  }, { guarded: 'passes' });
+});
+
+for (const [guarded, why] of [['unauthorized', /HTTP 401/], ['other-400', /HTTP 400/], ['down', /no answer/]]) {
+  test(`MA7 Real: ${guarded} is not an AI Guard block, and nothing says blocked`, async () => {
+    await withLlm(async (url) => {
+      const r = await go(url, 'MA7');
+      const h = r.hops.find((x) => x.kind === 'llm-guarded-call');
+      assert.equal(h.verdict, 'skip'); assert.match(h.note, why);
+      assert.doesNotMatch(`${h.label} ${h.title} ${h.fact} ${h.note} ${r.reply.text} ${r.useCase.title}`, /AI Guard blocks|was blocked|blocked it|content_blocked/i);
+      assert.equal(secretsIn(r), false);
+    }, { guarded });
+  });
+}
+
+test('MA7 Real: without the guarded key no model call is made and no guard step is written', async () => {
+  await withLlm(async (url, { llm }) => {
+    const r = await go(url, 'MA7');
+    assert.equal(llm.seen.filter((s) => s.key === KEY_GUARDED).length, 0);
+    assert.equal(r.hops.some((h) => h.kind === 'llm-guarded-call'), false);
+  }, { env: ['url', 'model', 'key', 'limited'] });
+});
+
+test('llmConfig: the guarded key must differ from the other two', () => {
+  const base = { MA_LLM_URL: 'https://gw.invalid/llm/anthropic', MA_LLM_MODEL: 'm', MA_LLM_KEY: 'a', MA_LLM_KEY_LIMITED: 'b' };
+  assert.equal(llmConfig({ ...base, MA_LLM_KEY_GUARDED: 'c' }).guardedOk, true);
+  assert.equal(llmConfig({ ...base, MA_LLM_KEY_GUARDED: 'a' }).guardedOk, false);
+  assert.equal(llmConfig({ ...base, MA_LLM_KEY_GUARDED: 'b' }).guardedOk, false);
+  assert.equal(llmConfig(base).guardedOk, false);
 });

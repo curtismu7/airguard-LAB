@@ -69,9 +69,9 @@ class SceneClaims(unittest.TestCase):
         self.assertTrue(claims.check("MA1", self.PERMIT + ran)[0]); self.assertFalse(claims.check("MA1", self.DENY + ran)[0])
         self.assertFalse(claims.check("MA1", self.PERMIT)[0], "a decision alone: the call was never dispatched")
     def test_the_refusal_scene_needs_a_refusal_with_a_reason(self):
-        self.assertTrue(claims.check("MA7", self.DENY)[0])   # MA7: a refusal that names its reason (the generic gateway or Authorize deny)
-        met, expected, saw = claims.check("MA7", self.PERMIT)
-        self.assertFalse(met); self.assertIn("refusal", expected); self.assertIn("allowed", saw)
+        # MA7 (2026-12-05) is AI Guard's own block on the guarded key: a generic gateway or Authorize deny, even with a reason, is not its claim
+        met, expected, saw = claims.check("MA7", self.DENY)
+        self.assertFalse(met); self.assertIn("llm-guarded-call", expected); self.assertIn("no llm-guarded-call hop", saw)
         # MA3 (2026-12-01) is the LLM loop's own refusal: a generic gateway or Authorize deny, even with a reason, is not its claim
         met, expected, saw = claims.check("MA3", self.DENY)
         self.assertFalse(met); self.assertIn("llm-call", expected); self.assertIn("no llm-call hop", saw)
@@ -156,6 +156,21 @@ class LlmClaims(unittest.TestCase):
         self.assertFalse(claims.check("MA2", chain + [hop(3, "llm-plan", verdict="skip", source="not-run")])[0])
         self.assertFalse(claims.check("MA2", chain + [hop(3, "llm-plan", source="mock")])[0], "a Mock llm-plan never backs a Real caption")
         self.assertFalse(claims.check("MA2", [h for h in chain if h["kind"] != "tool-dispatched"] + [hop(3, "llm-plan", source="real")])[0], "the plan alone: the call was never dispatched")
+
+class GuardClaims(unittest.TestCase):
+    """MA7 Real (2026-12-05): the prompt injection is blocked by AI Guard on the guarded Privilege model key, with the gateway's own content_blocked reason."""
+    BLOCK = "content_blocked: request blocked by security policy: prompt_injection"
+    def test_ai_guards_own_block_is_the_claim(self):
+        ran = [hop(1, "sign-in"), hop(2, "llm-guarded-call", verdict="deny", decision_reason=self.BLOCK), hop(3, "agent-reply")]
+        met, expected, saw = claims.check("MA7", ran); self.assertTrue(met, saw); self.assertIn("content_blocked", expected)
+    def test_anything_else_is_not_the_claim(self):
+        for bad in ([hop(2, "llm-guarded-call")],                                                                   # the attack passed
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason="the gateway refused the key: HTTP 401")],   # a refused key is not AI Guard
+                    [hop(2, "llm-guarded-call", verdict="deny")],                                                   # no reason on the record
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason=self.BLOCK, source="mock")],        # a Mock block
+                    [hop(2, "llm-guarded-call", verdict="skip", source="not-run", decision_reason=self.BLOCK)],
+                    [hop(2, "gateway-check", verdict="deny", decision_reason=self.BLOCK)]):                         # the right words on another step
+            self.assertFalse(claims.check("MA7", [hop(1, "sign-in")] + bad)[0], bad)
 
 class SceneHops(unittest.TestCase):
     CHAIN = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(7, "tool-dispatched"), hop(9, "agent-reply")]

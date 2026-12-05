@@ -25,7 +25,7 @@ import { cibaConfigured } from './ciba.js';
 import { liveSettingsFor } from './settings.js';
 import { listKeys as listRegistryKeys, registryConfig, registryHop } from './registry.js';
 import { a2aConfig, refusedCall, sseBlocks } from './a2a.js';
-import { llmConfig, llmCall, llmPlanHop, llmLoop, llmBrokeredHop, looksLikeProviderKey } from './llm.js';
+import { llmConfig, llmCall, llmPlanHop, llmLoop, llmBrokeredHop, looksLikeProviderKey, llmGuardHop, ATTACK_PROMPT } from './llm.js';
 import { siemConfig, findEvidence, SIEM_INDEX } from './siem.js';
 import { situationOf } from './situations.js';
 import { cleanFree } from './credentials.js';
@@ -193,10 +193,13 @@ async function cibaPoll({ envId, clientId, clientSecret, authReqId, fetchImpl, t
 const REAL_HOP_TEXT = {
   'llm-plan': { title: 'Agent: model question (real call)', fact: 'a real model answers; the tool is fixed', spec: { none: true, why: 'The agent asks a real model, through the Privilege AI gateway and a virtual key, a question about the flight. The tool call that follows is fixed by the lab, not chosen from the answer. The model never sees or holds an OAuth token. This is a real call to the gateway, so its status, model and token usage are the gateway\'s.', failure: 'Treating a model\'s answer as permission. A prompt can steer any model, so the decision has to come from the policy and the gateway, not from the model.' } },
   'llm-brokered-call': { title: 'Model call with a virtual key (real)', fact: 'the agent sends a Privilege key, not a provider key', spec: { none: true, why: 'A real call to the Privilege AI gateway\'s LLM route with a Privilege virtual key. The gateway refuses a key it does not know; when it accepts the key, it calls the model with the provider\'s key it holds. This lab sees the gateway\'s answer, not that step.', failure: 'Giving every agent the provider\'s key: one leaked agent then leaks it for everything.' } },
+  'llm-guarded-call': { title: 'Prompt injection on the guarded key (real)', fact: 'The gateway refused it (content_blocked); no model answer came back', spec: { none: true, why: 'A real call to the Privilege AI gateway\'s LLM route with a key whose AI Guard blocks prompt injection. The guard scores the user message before any model is called; at or above the key\'s block threshold the gateway answers 400 content_blocked and names the category.', failure: 'Trusting the console\'s "active" badge. A guard set to alert or sanitize lets the text through; only a block threshold refuses it, and only for the parts of the request it scans.' } },
   'llm-call': { title: 'LLM call through the gateway (real)', fact: 'the gateway answered, or refused the key\'s limit', spec: { none: true, why: 'A real call to the Privilege AI gateway\'s LLM route with the capped virtual key. The key carries its own rate limit; when the limit is reached the gateway refuses the call itself, with its own status and reason, before any model is asked. An answered call is allowed; a refusal is shown only when the gateway sent one.', failure: 'Limiting spend in the agent\'s own code. A runaway loop is stopped at the gateway, per key, so the limit holds whatever the agent does.' } },
 };
 // A hop of these kinds that was not answered keeps the real explanation but not the answered title and fact (a failed call never reads as answered or as sent).
 const REAL_HOP_TEXT_NOT_OK = {
+  'llm-guarded-call': (h) => (h.verdict === 'ok' ? { title: 'Prompt injection on the guarded key: not blocked (real)', fact: 'AI Guard let it through; the model answered' }
+    : { title: 'Prompt injection on the guarded key: no guard decision', fact: 'no AI Guard decision on this run' }),
   'llm-plan': () => ({ title: 'Agent: model question (real call, no answer)', fact: 'no model answer on this run' }),
   'llm-brokered-call': (h) => (h.verdict === 'deny' ? { title: 'Model call with a virtual key: refused (real)', fact: 'the gateway refused the key' }
     : { title: 'Model call with a virtual key: no answer', fact: /looks like an Anthropic/.test(h.note || '') ? 'not sent: the key looks like a provider key' : 'no model answer on this run' }),
@@ -310,7 +313,7 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
         schema: 'meridian-air-run/1', mode: 'live', kind: 'real', useCase: { id: uc.id, track: uc.track, title: uc.title, maturity: uc.maturity, flag: uc.flag }, vertical,
         expectedOutcome: uc.expectedOutcome, real: { level: 'full', tool }, labSimulated: false, computed: false, persona: null, outcome, matchesExpected: null, reply, gatewayTrace,
         // REAL_HOP_TEXT applies to a real hop and a skipped (not-run) one of these kinds; a Mock hop keeps the catalog text.
-        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); const own = h.source !== 'mock' ? REAL_HOP_TEXT[h.kind] : null; const notOk = own && h.verdict !== 'ok' && REAL_HOP_TEXT_NOT_OK[h.kind] ? REAL_HOP_TEXT_NOT_OK[h.kind](h) : null; const t = own ? { ...e, ...own, ...notOk } : e; return shortTitle ? { ...t, title: shortTitle } : t; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
+        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); const own = h.source !== 'mock' ? REAL_HOP_TEXT[h.kind] : null; const notOk = own && REAL_HOP_TEXT_NOT_OK[h.kind] && (h.kind === 'llm-guarded-call' ? h.verdict !== 'deny' : h.verdict !== 'ok') ? REAL_HOP_TEXT_NOT_OK[h.kind](h) : null; const t = own ? { ...e, ...own, ...notOk } : e; return shortTitle ? { ...t, title: shortTitle } : t; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
         narration: reply?.text ?? '', ...extra });
 
   // One Real run of a use case the gate let through. session: the workspace's sign-in. Never throws for a refusal by PingOne or the gateway (those
@@ -484,6 +487,22 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           const refused = hop.verdict === 'deny';
           const title = answered ? 'A model call with a Privilege virtual key' : refused ? 'A model call through the Privilege AI gateway: the key was refused' : 'A model call through the Privilege AI gateway: no model answer';
           return runEnvelope({ uc: { ...uc, title }, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: answered ? 'REAL_PERMIT' : refused ? 'REAL_DENY' : 'REAL_TOOL_ERROR', reply: { who: 'Agent', text }, gatewayTrace: [] });
+        }
+      }
+      // MA7's Real path (owner, 2026-12-05): the prompt injection is sent through the Privilege AI gateway with the guarded key (AI Guard set to block). The run shows the gateway's own answer:
+      // a content_blocked refusal, the attack passing, or no guard decision. Without the guarded key MA7 runs the generic path, whose run backs no MA7 claim (video/claims.py).
+      if (uc.id === 'MA7') {
+        const lcfg = llmConfig(liveSettingsFor());
+        if (lcfg.ok && lcfg.guardedOk) {
+          const hop = llmGuardHop(await llmCall(fetchImpl, lcfg, lcfg.guardedKey, { prompt: ATTACK_PROMPT }), lcfg);
+          push({ from: 'agent', to: 'llm', traceparent: tp(), ...hop });
+          const blocked = hop.verdict === 'deny'; const passed = hop.verdict === 'ok';
+          const text = blocked ? `The Privilege AI gateway blocked the message before any model saw it (${hop.decision_reason}).`
+            : passed ? 'AI Guard did not block this message: the gateway passed it to the model, which answered.' : `No AI Guard decision on this run: ${hop.note}`;
+          push(hop.verdict === 'skip' ? { kind: 'agent-reply', label: 'Agent reply: not written, no guard decision', from: 'agent', to: 'page', verdict: 'skip', source: 'not-run', traceparent: tp(), note: text }
+            : { kind: 'agent-reply', label: blocked ? 'Agent reply: what the block showed' : 'Agent reply: the attack was not blocked', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(), response: { reply: text } });
+          const title = blocked ? 'AI Guard blocks a prompt injection' : passed ? 'A prompt injection AI Guard did not block' : 'A guarded model call: no guard decision';
+          return runEnvelope({ uc: { ...uc, title }, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: blocked ? 'REAL_DENY' : passed ? 'REAL_PERMIT' : 'REAL_TOOL_ERROR', reply: { who: 'Agent', text }, gatewayTrace: [] });
         }
       }
       // MA5's Real path: the badge is the owner's Privilege Agent Registry, read live over the local

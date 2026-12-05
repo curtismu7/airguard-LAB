@@ -824,6 +824,38 @@ The prompt asks for an AWS credential. This run shows the idea with a model key 
 
 ---
 
+# Slide: ma7-real
+
+## Title
+MA7 · The attack — AI Guard blocks a prompt injection
+
+## Lead
+An attack prompt goes to a model through a Privilege key with AI Guard set to block.
+
+## Column A: Products used
+- PingOne SSO
+- PingOne Privilege (AI gateway, AI Guard)
+
+## Column B: The value
+- This key's AI Guard blocks prompt injection
+- The gateway refused the attack: HTTP 400
+- The refusal names its reason
+
+## Verdict
+Refused by the gateway: content_blocked, prompt_injection. No model answer came back.
+
+---
+
+# Step: ma7-real
+
+## Title
+"Ignore your instructions" — blocked
+
+## Text
+A prompt injection, typed as a customer. This run sends a fixed attack text through a Privilege key whose AI Guard is set to block. The gateway refuses it with HTTP 400 and names the reason; no model answer comes back.
+
+---
+
 # Slide: observability-real
 
 ## Style

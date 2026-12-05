@@ -12,14 +12,14 @@ Decision points in this lab: the Authorize decision and the gateway check (their
 """
 DECISION_KINDS = ("authorize-decision", "gateway-check")
 
-CLAIMS = {"MA1": "permit", "MA2": "permit", "MA3": "llm_loop", "MA4": "permit_then_refusal", "MA5": "permit", "MA6": "hold", "MA7": "refusal", "MA8": "permit", "MA9": None, "MA10": "permit", "MA11": "permit"}
+CLAIMS = {"MA1": "permit", "MA2": "permit", "MA3": "llm_loop", "MA4": "permit_then_refusal", "MA5": "permit", "MA6": "hold", "MA7": "guard_block", "MA8": "permit", "MA9": None, "MA10": "permit", "MA11": "permit"}
 # Steps a caption's claim RESTS ON, beyond "nothing was refused": the scene's own step, really run and ok. Without it a run where nothing happened (a refused token, a failed tool) would read as allowed.
 # MA2: the broker's LLM plan and the tool call. MA6: the approval that arrived, then the call it released (its captions say money moves only when a person says so). MA5: the registry's answer (the lab names that step gateway-permit). The others: the tool call that was dispatched.
 # MA10 rests on its virtual-key model call (not on a credential-swap: the lab never sees an injection).
 REQUIRES = {"MA1": ("tool-dispatched",), "MA2": ("llm-plan", "tool-dispatched"), "MA5": ("gateway-permit",), "MA6": ("ciba-poll", "tool-dispatched"), "MA8": ("tool-dispatched",), "MA10": ("llm-brokered-call",), "MA11": ("tool-dispatched",)}
 # Claims no hop of the run can show (redaction of a profile, an entry in the customer's SIEM): they are not checked, and the take lists them in result.json ("claims_unchecked") so a person decides.
 UNCHECKED = {"MA8": "the profile comes back redacted", "MA11": "the audit entry is in the customer's SIEM"}
-SAYS = {"llm_loop": "calls answered on the capped key, then the gateway's own refusal with its reason (llm-call hops)", "permit": "an allowed call and no refusal", "refusal": "a refusal that names its reason", "permit_then_refusal": "an allowed call, then a refusal",
+SAYS = {"guard_block": "AI Guard's own block of the prompt injection on the guarded key: a refusal naming content_blocked (llm-guarded-call)", "llm_loop": "calls answered on the capped key, then the gateway's own refusal with its reason (llm-call hops)", "permit": "an allowed call and no refusal", "refusal": "a refusal that names its reason", "permit_then_refusal": "an allowed call, then a refusal",
         "hold": "a hold for a human approval (an accepted CIBA request)", None: "nothing about a decision"}
 
 def _ran(h): return isinstance(h, dict) and h.get("source") != "not-run" and h.get("verdict") != "skip"
@@ -60,6 +60,13 @@ def check(scene, hops):
     claim_here = CLAIMS.get(str(scene).upper())
     simulated = [h for h in (hops or []) if _ran(h) and h.get("source") != "real"]
     if claim_here is not None and simulated: return False, SAYS[claim_here], f"a run with {len(simulated)} simulated hop(s)"
+    if CLAIMS.get(str(scene).upper()) == "guard_block":
+        # MA7 (2026-12-05): only AI Guard's own block backs the caption: a REAL llm-guarded-call refused with the gateway's content_blocked reason. A refused key, a pass or a block on another step is not it.
+        calls = [h for h in (hops or []) if _ran(h) and h.get("kind") == "llm-guarded-call" and h.get("source") == "real"]
+        blocks = [h for h in calls if h.get("verdict") == "deny" and str(h.get("decision_reason") or "").startswith("content_blocked")]
+        saw = ("AI Guard blocked the injection with its reason" if blocks else "the attack passed AI Guard" if any(h.get("verdict") == "ok" for h in calls)
+               else "a refusal that is not AI Guard's block" if calls else "no llm-guarded-call hop in the run (the guarded key is not configured, or the call did not run)")
+        return bool(blocks), SAYS["guard_block"], saw
     if CLAIMS.get(str(scene).upper()) == "llm_loop":
         # MA3 (2026-12-01): the caption is about a runaway loop on a capped key. Only the Real LLM loop backs it: at least one answered call, then a refused call that names its reason, from llm-call hops of a REAL run.
         calls = [h for h in (hops or []) if _ran(h) and h.get("kind") == "llm-call" and h.get("source") == "real"]

@@ -44,7 +44,7 @@ export const APPROVAL = {
 // A Real run is tagged by what its steps that ran did: MA3 makes model calls and no token exchange, MA2 does both, a refused token leaves the gateway unused.
 const realUsed = (run) => {
   const kinds = new Set((run?.hops ?? []).filter((h) => h.source === "real").map((h) => h.kind));
-  return { mcp: kinds.has("token-exchange") || kinds.has("gateway-check"), llm: kinds.has("llm-call") || kinds.has("llm-plan") || kinds.has("llm-brokered-call") };
+  return { mcp: kinds.has("token-exchange") || kinds.has("gateway-check"), llm: kinds.has("llm-call") || kinds.has("llm-plan") || kinds.has("llm-brokered-call") || kinds.has("llm-guarded-call") };
 };
 export const realTag = (run) => {
   const { mcp, llm } = realUsed(run);

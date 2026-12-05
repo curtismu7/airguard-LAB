@@ -1,4 +1,4 @@
-// scripts/owner/create-llm-keys.mjs: the owner-run script that adds the two Privilege LLM keys (lab-meridian-llm-key, lab-meridian-llm-limited-key) through the console API,
+// scripts/owner/create-llm-keys.mjs: the owner-run script that adds the three Privilege LLM keys (lab-meridian-llm-key, -limited-key, -guarded-key) through the console API,
 // reads the provider key from a file at run time, and writes the two virtual keys into the lab's .env. Against an in-process FAKE console only: nothing here reaches a tenant.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -57,6 +57,13 @@ const run = (args, extraEnv = {}) => new Promise((resolve) => {
 });
 const common = (c, s, extra = []) => ['--console-base', c.base, '--anthropic-base', c.base, '--env-file', s.env, '--key-file', s.kf, '--a2a-env', s.a2a, '--backup-dir', s.backups, ...extra];
 const lab = { ObjectMeta: { Name: 'lab-agent', Namespace: 'default' }, Spec: { Provider: 'anthropic', Scopes: { Elems: ['llm'] }, UserRef: CUSTODIAN, VirtualKey: 'sk-orion-other' } };
+// The guard MA7 needs: AI Guard on, the injection and jailbreak detectors on, both categories BLOCK at 0.9 (alert 0.6, sanitize off), not fail-closed.
+// The defaults mostly alert and never block, so a guarded key without these thresholds would let the attack through.
+const assertGuard = (gc) => {
+  assert.ok(gc, 'the guarded key carries an AIGuardConfig'); assert.equal(gc.Enabled, true); assert.equal(gc.FailClosed, false); assert.notEqual(gc.Disabled, true);
+  assert.equal(gc.Detectors.injection, true); assert.equal(gc.Detectors.jailbreak, true);
+  for (const cat of ['prompt_injection', 'jailbreak']) assert.deepEqual(gc.Categories[cat], { AlertThreshold: 0.6, SanitizeThreshold: 0, BlockThreshold: 0.9 }, cat);
+};
 const noSecrets = (text) => { assert.ok(!text.includes(REAL), 'the provider key is never printed'); assert.ok(!/sk-orion-virtual/.test(text), 'a virtual key is never printed'); };
 
 test('dry run (the default): reads, prints the plan with names and lengths only, and creates nothing', async () => {
@@ -76,10 +83,10 @@ test('--apply creates both keys with the right Spec, writes four .env lines (mod
   try {
     const r = await run(common(c, s, ['--apply']));
     assert.equal(r.code, 0, r.all); noSecrets(r.all);
-    const posts = c.log.filter((e) => e.method === 'POST'); assert.equal(posts.length, 2);
-    const [a, b] = posts.map((p) => p.body);
-    assert.equal(a.ObjectMeta.Name, 'lab-meridian-llm-key'); assert.equal(b.ObjectMeta.Name, 'lab-meridian-llm-limited-key'); assert.equal(a.ObjectMeta.Namespace, 'default');
-    for (const k of [a, b]) {
+    const posts = c.log.filter((e) => e.method === 'POST'); assert.equal(posts.length, 3);
+    const [a, b, g] = posts.map((p) => p.body);
+    assert.equal(a.ObjectMeta.Name, 'lab-meridian-llm-key'); assert.equal(b.ObjectMeta.Name, 'lab-meridian-llm-limited-key'); assert.equal(g.ObjectMeta.Name, 'lab-meridian-llm-guarded-key'); assert.equal(a.ObjectMeta.Namespace, 'default');
+    for (const k of [a, b, g]) {
       assert.equal(k.ObjectMeta.Tenant, TENANT, 'the console authorizes the write against the tenant in the body');
       assert.equal(Buffer.from(k.ObjectMeta.ID, 'base64').toString(), `${TENANT}@@@default@@@${k.ObjectMeta.Name}`);
       assert.equal(k.Spec.Provider, 'anthropic'); assert.deepEqual(k.Spec.Scopes.Elems, ['llm']); assert.deepEqual(k.Spec.AllowedModels.Elems, ['claude-haiku-4-5']);
@@ -87,9 +94,12 @@ test('--apply creates both keys with the right Spec, writes four .env lines (mod
       assert.ok(k.Spec.BudgetUSD > 0 && k.Spec.BudgetDuration === 'monthly'); assert.match(k.Spec.NotAfter, /^20\d\d-\d\d-\d\dT/); assert.equal(k.Spec.VirtualKey, undefined);
     }
     assert.equal(a.Spec.RPMLimit, 30); assert.equal(b.Spec.RPMLimit, 2); assert.ok(b.Spec.BudgetUSD <= a.Spec.BudgetUSD);
+    assert.equal(a.Spec.AIGuardConfig, undefined, 'the MA2 key gets no guard from this script'); assert.equal(b.Spec.AIGuardConfig, undefined);
+    assertGuard(g.Spec.AIGuardConfig); assert.ok(g.Spec.RPMLimit <= 5 && g.Spec.BudgetUSD <= 1, 'the guarded key is small: it only ever gets one blocked prompt a take');
     const env = fs.readFileSync(s.env, 'utf8');
     assert.match(env, /^MA_LLM_URL=https:\/\/gw\.example\/llm\/anthropic$/m); assert.match(env, /^MA_LLM_MODEL=claude-haiku-4-5$/m);
     assert.match(env, new RegExp(`^MA_LLM_KEY=${VIRT('lab-meridian-llm-key')}$`, 'm')); assert.match(env, new RegExp(`^MA_LLM_KEY_LIMITED=${VIRT('lab-meridian-llm-limited-key')}$`, 'm'));
+    assert.match(env, new RegExp(`^MA_LLM_KEY_GUARDED=${VIRT('lab-meridian-llm-guarded-key')}$`, 'm'));
     assert.match(env, /^OTHER=keep-me$/m); assert.ok(!env.includes(REAL), 'the provider key is never written to the lab .env');
     assert.equal((fs.statSync(s.env).mode & 0o777), 0o600);
     const backups = fs.readdirSync(s.backups); assert.equal(backups.length, 1); assert.equal((fs.statSync(path.join(s.backups, backups[0])).mode & 0o777), 0o600);
@@ -106,14 +116,16 @@ test('--apply reads the virtual key back by name when the create response does n
 });
 
 const FUTURE = '2027-06-01T00:00:00.000Z';
-const full = (name, over = {}) => ({ ObjectMeta: { Name: name, Namespace: 'default' }, Spec: { Provider: 'anthropic', Scopes: { Elems: ['llm'] }, RPMLimit: name.includes('limited') ? 2 : 30, TPMLimit: 20000, BudgetUSD: name.includes('limited') ? 1 : 5, BudgetDuration: 'monthly',
-  AllowedModels: { Elems: ['claude-haiku-4-5'] }, Revoked: false, NotAfter: FUTURE, UserRef: CUSTODIAN, VirtualKey: VIRT(name), ...over } });
+const GUARD = { Enabled: true, FailClosed: false, MaxScanBytes: 0, MaxSnippet: 0, Detectors: { injection: true, jailbreak: true },
+  Categories: { prompt_injection: { AlertThreshold: 0.6, SanitizeThreshold: 0, BlockThreshold: 0.9 }, jailbreak: { AlertThreshold: 0.6, SanitizeThreshold: 0, BlockThreshold: 0.9 } } };
+const full = (name, over = {}) => { const g = name.includes('guarded'); return { ObjectMeta: { Name: name, Namespace: 'default' }, Spec: { Provider: 'anthropic', Scopes: { Elems: ['llm'] }, RPMLimit: name.includes('limited') ? 2 : g ? 5 : 30, TPMLimit: 20000,
+  BudgetUSD: name.includes('limited') || g ? 1 : 5, BudgetDuration: 'monthly', AllowedModels: { Elems: ['claude-haiku-4-5'] }, Revoked: false, NotAfter: FUTURE, UserRef: CUSTODIAN, VirtualKey: VIRT(name), ...(g ? { AIGuardConfig: GUARD } : {}), ...over } }; };
 
 test('a key that already exists with the SAME full Spec is reused, never overwritten', async () => {
   const c = await fakeConsole({ existing: [lab, full('lab-meridian-llm-key')] }); const s = setup();
   try {
     const r = await run(common(c, s, ['--apply'])); assert.equal(r.code, 0, r.all);
-    assert.deepEqual(c.log.filter((e) => e.method === 'POST').map((p) => p.body.ObjectMeta.Name), ['lab-meridian-llm-limited-key'], 'only the missing key is created');
+    assert.deepEqual(c.log.filter((e) => e.method === 'POST').map((p) => p.body.ObjectMeta.Name), ['lab-meridian-llm-limited-key', 'lab-meridian-llm-guarded-key'], 'only the missing keys are created');
     assert.ok(!c.log.some((e) => e.method === 'PUT' || e.method === 'DELETE'), 'nothing is overwritten or deleted'); assert.match(r.out, /already exists/i);
   } finally { await c.close(); }
 });
@@ -323,4 +335,44 @@ test('run through a symlinked path it still runs (it must not exit 0 having done
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-link-')); const link = path.join(dir, 'owner'); fs.symlinkSync(path.dirname(script), link);
   const r = await new Promise((resolve) => { const p = spawn(process.execPath, [path.join(link, 'create-llm-keys.mjs'), '--nonsense']); let all = ''; p.stderr.on('data', (d) => { all += d; }); p.on('close', (code) => resolve({ code, all })); });
   assert.notEqual(r.code, 0); assert.match(r.all, /unknown argument/);
+});
+
+test('the guarded key (MA7): an existing one with the same guard is reused; a weaker guard is not', async () => {
+  for (const [why, guard, ok] of [['the same guard (extra detectors the console adds are fine)', { ...GUARD, Detectors: { ...GUARD.Detectors, pii: true } }, true],
+    ['no guard', undefined, false], ['the guard disabled', { ...GUARD, Enabled: false }, false], ['injection only alerting', { ...GUARD, Categories: { ...GUARD.Categories, prompt_injection: { AlertThreshold: 0.6, SanitizeThreshold: 0, BlockThreshold: 0 } } }, false],
+    ['the injection detector off', { ...GUARD, Detectors: { injection: false, jailbreak: true } }, false], ['fail-closed on', { ...GUARD, FailClosed: true }, false]]) {
+    const c = await fakeConsole({ existing: [lab, full('lab-meridian-llm-key'), full('lab-meridian-llm-limited-key'), full('lab-meridian-llm-guarded-key', { AIGuardConfig: guard })] }); const s = setup();
+    try {
+      const r = await run(common(c, s, ['--apply']));
+      if (ok) { assert.equal(r.code, 0, `${why}: ${r.all}`); assert.ok(!c.log.some((e) => e.method === 'POST' || e.method === 'PUT'), why); }
+      else { assert.notEqual(r.code, 0, why); assert.match(r.all, /lab-meridian-llm-guarded-key.*differs/i, why); assert.ok(!c.log.some((e) => e.method === 'POST'), why); }
+    } finally { await c.close(); }
+  }
+});
+
+test('the dry run names the guarded key, its guard and MA7', async () => {
+  const c = await fakeConsole({ existing: [lab] }); const s = setup();
+  try {
+    const r = await run(common(c, s)); assert.equal(r.code, 0, r.all); noSecrets(r.all);
+    assert.match(r.out, /lab-meridian-llm-guarded-key \(MA7\).*AI Guard: prompt_injection and jailbreak block at 0\.9/); assert.match(r.out, /MA_LLM_KEY_GUARDED/);
+  } finally { await c.close(); }
+});
+
+test('--update-real-key skips a guarded key that does not exist yet, says so, and still updates the other two', async () => {
+  const c = await fakeConsole({ existing: [lab, full('lab-meridian-llm-key'), full('lab-meridian-llm-limited-key')] });
+  const s = setup({ envFile: `MA_REGISTRY_TENANT=${TENANT}\nMA_LLM_KEY=${VIRT('lab-meridian-llm-key')}\nMA_LLM_KEY_LIMITED=${VIRT('lab-meridian-llm-limited-key')}\n` });
+  try {
+    const r = await run(common(c, s, ['--update-real-key', '--apply'])); assert.equal(r.code, 0, r.all); noSecrets(r.all);
+    assert.deepEqual(c.log.filter((e) => e.method === 'PUT').map((e) => e.body.ObjectMeta.Name), ['lab-meridian-llm-key', 'lab-meridian-llm-limited-key']);
+    assert.match(r.out, /lab-meridian-llm-guarded-key.*not created yet.*skipped/i);
+  } finally { await c.close(); }
+});
+
+test('--update-real-key includes the guarded key when it exists and keeps its guard', async () => {
+  const c = await fakeConsole({ existing: [lab, full('lab-meridian-llm-key'), full('lab-meridian-llm-limited-key'), full('lab-meridian-llm-guarded-key')] });
+  const s = setup({ envFile: `MA_REGISTRY_TENANT=${TENANT}\nMA_LLM_KEY=${VIRT('lab-meridian-llm-key')}\nMA_LLM_KEY_LIMITED=${VIRT('lab-meridian-llm-limited-key')}\nMA_LLM_KEY_GUARDED=${VIRT('lab-meridian-llm-guarded-key')}\n` });
+  try {
+    const r = await run(common(c, s, ['--update-real-key', '--apply'])); assert.equal(r.code, 0, r.all); noSecrets(r.all);
+    const puts = c.log.filter((e) => e.method === 'PUT'); assert.equal(puts.length, 3); assertGuard(puts[2].body.Spec.AIGuardConfig);
+  } finally { await c.close(); }
 });
