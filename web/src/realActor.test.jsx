@@ -45,3 +45,10 @@ describe("actor labels follow the hop's source (a Real run never says mock)", ()
     expect(document.body.textContent).toMatch(/Mock IdP/);
   });
 });
+
+describe("the Real model actor does not contradict a step that sends it a key", () => {
+  it("in Real it never claims the model sees no token or secret", () => {
+    expect(actorOf("llm", true).never || "").not.toMatch(/token or secret/);
+    expect(actorOf("llm", false).never).toMatch(/token or secret/);   // Mock unchanged
+  });
+});

@@ -164,7 +164,14 @@ class SceneHops(unittest.TestCase):
         self.assertFalse(met); self.assertIn("llm-plan", saw)   # the live chain has no LLM hop: the virtual-key caption is not backed
         self.assertTrue(claims.check("MA2", self.CHAIN + [hop(3, "llm-plan")])[0])
         # MA10's wording says the gateway injects a credential. No Real run shows that, so no Real take may record it, however well the tool call went.
-        met, _, saw = claims.check("MA10", self.CHAIN); self.assertFalse(met); self.assertIn("credential-swap", saw)
+        met, _, saw = claims.check("MA10", self.CHAIN); self.assertFalse(met); self.assertIn("llm-brokered-call", saw)
+    def test_ma10_rests_on_the_answered_virtual_key_call_and_counts_it(self):
+        ran = [hop(1, "sign-in"), hop(2, "llm-brokered-call"), hop(3, "agent-reply")]
+        self.assertTrue(claims.check("MA10", ran)[0])
+        self.assertFalse(claims.check("MA10", [hop(1, "sign-in"), hop(2, "llm-brokered-call", verdict="skip", source="not-run")])[0])
+        self.assertFalse(claims.check("MA10", [hop(1, "sign-in"), hop(2, "llm-brokered-call", source="mock")])[0])
+        self.assertFalse(claims.check("MA10", [hop(1, "sign-in"), hop(2, "llm-brokered-call", verdict="deny")])[0])   # the gateway refused the key
+        self.assertEqual([h["decision"] for h in proof_inputs.proof_hops({"MA10": ran}, real=True)], [None, "allowed", None])
     def test_an_allowed_caption_needs_its_own_step_really_run_and_ok(self):
         refused_token = [hop(1, "sign-in"), hop(2, "actor-token", verdict="deny")]
         for scene in ("MA1", "MA5", "MA8", "MA11"):

@@ -128,7 +128,7 @@ function realEvents(run) {
       case 'tool-dispatched': add('resource', 'tool', h.verdict === 'ok' ? 'allowed' : 'refused', h.verdict === 'ok' ? 'The MCP server ran the tool and answered' : 'The MCP server answered with an error', 'MCP server (API response)'); break;
       case 'personal-agent-lookup': if (h.to === 'registry') add('privilege', 'registry', h.verdict === 'ok' ? 'allowed' : 'info', h.verdict === 'ok' ? 'The Agent Registry answered the read (console API)' : 'The Agent Registry gave no usable answer', 'Agent Registry (API response)'); break;
       case 'a2a-protocol-message': if (h.verdict === 'ok') add('gateway', 'a2a', 'allowed', 'The partner agent answered through the gateway', 'Agent Gateway (API response)'); else if (h.verdict === 'deny') add('gateway', 'a2a', 'info', 'The partner agent call did not complete', 'Agent Gateway (API response)'); break;
-      case 'llm-plan': case 'llm-call': {   // MA2's plan call and MA3's loop: real calls to the Privilege AI gateway's LLM route; a skipped (not-run) hop is not a row
+      case 'llm-plan': case 'llm-call': case 'llm-brokered-call': {   // MA2's plan call, MA3's loop and MA10's virtual-key call: real calls to the Privilege AI gateway's LLM route; a skipped (not-run) hop is not a row
         // Under the Privilege layer: it is the Privilege AI gateway that answered (the gateway layer is the Agent Gateway's).
         if (h.verdict === 'deny') add('privilege', 'llm', 'refused', `The Privilege AI gateway refused the LLM call (${text(h.decision_reason, 120)})`, 'Privilege AI gateway (API response)');
         else if (h.verdict === 'ok') add('privilege', 'llm', 'allowed', `The Privilege AI gateway answered the LLM call (${text(obj(h.response?.body).model, 60) || 'model not named'})`, 'Privilege AI gateway (API response)');
@@ -150,7 +150,7 @@ export const eventsOf = (run) => (run?.mode === 'live' ? realEvents(run) : mockE
 export function reasonFor(layer, run, real, ranKinds) {
   if (run?.kind === 'guided') return 'A guided page: the lab opens the product\'s own page and ran nothing, so no layer made a decision.';
   const stopped = (run.hops || []).some((h) => h.verdict === 'deny') && !ranKinds.has('tool-dispatched');
-  const modelOnly = (ranKinds.has('llm-call') || ranKinds.has('llm-plan')) && !ranKinds.has('gateway-check');
+  const modelOnly = (ranKinds.has('llm-call') || ranKinds.has('llm-plan') || ranKinds.has('llm-brokered-call')) && !ranKinds.has('gateway-check');
   const tail = {
     person: 'No sign-in or approval step answered on this run.',
     agent: 'No token exchange answered on this run.',

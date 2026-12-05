@@ -107,13 +107,19 @@ export default function RunPanel({ uc, vertical, verticals, persona, setPersona,
     <section className="panel" aria-label="Run a use case" data-testid="run-panel">
       <p className="muted" data-testid="run-track">{TRACK_LABELS[uc.track] || uc.track} / {uc.id}</p>
       {/* data-catalog: text about the product, from the catalog. A Real video take hides it, so only what the run showed is on screen. */}
-      <h2 className="panel__title" data-testid="run-title" data-catalog="">{uc.title}</h2>
-      <p data-catalog="">{uc.buyerStory}</p>
-      <details data-catalog="">
-        <summary>What the product does (catalog text, from AI-DEMO2)</summary>
-        <p>{uc.pingOneSolution}</p>
-        <ul className="plain">{Object.entries(uc.productRoles || {}).map(([k, t]) => <li key={k}><strong>{NEEDS_LABELS[k] || k}:</strong> {t}</li>)}</ul>
-      </details>
+      {/* A Real run of this scene is headed by what it did (the server names it); before one, the catalog's title. */}
+      <h2 className="panel__title" data-testid="run-title" data-catalog="">{(result?.kind === "real" && result.useCase?.id === uc.id && result.useCase.title) || uc.title}</h2>
+      {/* Real MA10 does not show the catalog's brokered AWS credential: its story (never, inject) is not shown beside it. */}
+      {mode === "live" && uc.id === "MA10" ? (
+        <p className="muted" data-catalog="" data-testid="run-catalog-note">The catalog describes a brokered AWS credential for this scene. A Real run shows only what its own steps record.</p>
+      ) : (<>
+        <p data-catalog="">{uc.buyerStory}</p>
+        <details data-catalog="">
+          <summary>What the product does (catalog text, from AI-DEMO2)</summary>
+          <p>{uc.pingOneSolution}</p>
+          <ul className="plain">{Object.entries(uc.productRoles || {}).map(([k, t]) => <li key={k}><strong>{NEEDS_LABELS[k] || k}:</strong> {t}</li>)}</ul>
+        </details>
+      </>)}
       <p className="muted" data-catalog="">Trigger in the product: <code>{triggerText(uc.trigger)}</code></p>
       <p className="muted" data-catalog="">Expected outcome (the catalog's label): <Tag state={outcomeState(uc.expectedOutcome)}>{uc.expectedOutcome}</Tag> {uc.tool && <>Tool in this vertical: <code>{uc.tool}</code></>}</p>
       {uc.live?.status === "needs-flag" && <p className="muted" data-testid="flag-note">{uc.live.message}</p>}

@@ -25,7 +25,7 @@ import { cibaConfigured } from './ciba.js';
 import { liveSettingsFor } from './settings.js';
 import { listKeys as listRegistryKeys, registryConfig, registryHop } from './registry.js';
 import { a2aConfig, refusedCall, sseBlocks } from './a2a.js';
-import { llmConfig, llmCall, llmPlanHop, llmLoop } from './llm.js';
+import { llmConfig, llmCall, llmPlanHop, llmLoop, llmBrokeredHop, looksLikeProviderKey } from './llm.js';
 import { siemConfig, findEvidence, SIEM_INDEX } from './siem.js';
 import { situationOf } from './situations.js';
 import { cleanFree } from './credentials.js';
@@ -192,7 +192,14 @@ async function cibaPoll({ envId, clientId, clientSecret, authReqId, fetchImpl, t
 // real call, and has no entry for llm-call. A REAL hop of these two kinds carries its own explanation here until the shared catalog has real wording.
 const REAL_HOP_TEXT = {
   'llm-plan': { title: 'Agent: model question (real call)', fact: 'a real model answers; the tool is fixed', spec: { none: true, why: 'The agent asks a real model, through the Privilege AI gateway and a virtual key, a question about the flight. The tool call that follows is fixed by the lab, not chosen from the answer. The model never sees or holds an OAuth token. This is a real call to the gateway, so its status, model and token usage are the gateway\'s.', failure: 'Treating a model\'s answer as permission. A prompt can steer any model, so the decision has to come from the policy and the gateway, not from the model.' } },
+  'llm-brokered-call': { title: 'Model call with a virtual key (real)', fact: 'the agent sends a Privilege key, not a provider key', spec: { none: true, why: 'A real call to the Privilege AI gateway\'s LLM route with a Privilege virtual key. The gateway refuses a key it does not know; when it accepts the key, it calls the model with the provider\'s key it holds. This lab sees the gateway\'s answer, not that step.', failure: 'Giving every agent the provider\'s key: one leaked agent then leaks it for everything.' } },
   'llm-call': { title: 'LLM call through the gateway (real)', fact: 'the gateway answered, or refused the key\'s limit', spec: { none: true, why: 'A real call to the Privilege AI gateway\'s LLM route with the capped virtual key. The key carries its own rate limit; when the limit is reached the gateway refuses the call itself, with its own status and reason, before any model is asked. An answered call is allowed; a refusal is shown only when the gateway sent one.', failure: 'Limiting spend in the agent\'s own code. A runaway loop is stopped at the gateway, per key, so the limit holds whatever the agent does.' } },
+};
+// A hop of these kinds that was not answered keeps the real explanation but not the answered title and fact (a failed call never reads as answered or as sent).
+const REAL_HOP_TEXT_NOT_OK = {
+  'llm-plan': () => ({ title: 'Agent: model question (real call, no answer)', fact: 'no model answer on this run' }),
+  'llm-brokered-call': (h) => (h.verdict === 'deny' ? { title: 'Model call with a virtual key: refused (real)', fact: 'the gateway refused the key' }
+    : { title: 'Model call with a virtual key: no answer', fact: /looks like an Anthropic/.test(h.note || '') ? 'not sent: the key looks like a provider key' : 'no model answer on this run' }),
 };
 
 export function createReal({ config = { problem: 'not configured' }, missing = FULL_REQUIRED, wanted = false, fetchImpl = (...a) => globalThis.fetch(...a), timeoutMs = TIMEOUT_MS, maxBytes = MAX_BODY_BYTES, now = Date.now, gatewayFetch } = {}) {
@@ -303,7 +310,7 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
         schema: 'meridian-air-run/1', mode: 'live', kind: 'real', useCase: { id: uc.id, track: uc.track, title: uc.title, maturity: uc.maturity, flag: uc.flag }, vertical,
         expectedOutcome: uc.expectedOutcome, real: { level: 'full', tool }, labSimulated: false, computed: false, persona: null, outcome, matchesExpected: null, reply, gatewayTrace,
         // REAL_HOP_TEXT applies to a real hop and a skipped (not-run) one of these kinds; a Mock hop keeps the catalog text.
-        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); const own = h.source !== 'mock' ? REAL_HOP_TEXT[h.kind] : null; const t = own ? { ...e, ...own } : e; return shortTitle ? { ...t, title: shortTitle } : t; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
+        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); const own = h.source !== 'mock' ? REAL_HOP_TEXT[h.kind] : null; const notOk = own && h.verdict !== 'ok' && REAL_HOP_TEXT_NOT_OK[h.kind] ? REAL_HOP_TEXT_NOT_OK[h.kind](h) : null; const t = own ? { ...e, ...own, ...notOk } : e; return shortTitle ? { ...t, title: shortTitle } : t; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
         narration: reply?.text ?? '', ...extra });
 
   // One Real run of a use case the gate let through. session: the workspace's sign-in. Never throws for a refusal by PingOne or the gateway (those
@@ -462,6 +469,23 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           return runEnvelope({ uc, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: refusedAt >= 0 ? 'REAL_DENY' : stopped ? 'REAL_TOOL_ERROR' : 'REAL_PERMIT', reply: { who: 'Agent', text }, gatewayTrace: [] });
         }
       }
+      // MA10's Real path (owner, 2026-12-03): the scene's "keys stay out of the agents" idea, shown with the model key. The agent calls the model through the Privilege AI gateway with a
+      // Privilege virtual key, not the provider's key. Without the LLM route this scene runs the generic MCP path (and its claim, video/claims.py, stays unmet, so a Real take is refused).
+      if (uc.id === 'MA10') {
+        const lcfg = llmConfig(liveSettingsFor());
+        if (lcfg.ok) {
+          const hop = llmBrokeredHop(looksLikeProviderKey(lcfg.key) ? { kind: 'not-sent' } : await llmCall(fetchImpl, lcfg, lcfg.key), lcfg);
+          push({ from: 'agent', to: 'llm', traceparent: tp(), ...hop });
+          const answered = hop.verdict === 'ok';
+          const text = answered ? 'The model answered through the Privilege AI gateway, which accepted the agent\'s virtual key.' : `The model call did not complete: ${hop.note}`;
+          push(answered ? { kind: 'agent-reply', label: 'Agent reply: what the virtual-key call showed', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(), response: { reply: text } }
+            : { kind: 'agent-reply', label: 'Agent reply: not written, the call did not complete', from: 'agent', to: 'page', verdict: 'skip', source: 'not-run', traceparent: tp(), note: text });
+          // The run is headed by what it does, not by the catalog's credential-broker title.
+          const refused = hop.verdict === 'deny';
+          const title = answered ? 'A model call with a Privilege virtual key' : refused ? 'A model call through the Privilege AI gateway: the key was refused' : 'A model call through the Privilege AI gateway: no model answer';
+          return runEnvelope({ uc: { ...uc, title }, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: answered ? 'REAL_PERMIT' : refused ? 'REAL_DENY' : 'REAL_TOOL_ERROR', reply: { who: 'Agent', text }, gatewayTrace: [] });
+        }
+      }
       // MA5's Real path: the badge is the owner's Privilege Agent Registry, read live over the local
       // console API. The hops show the read and the badge fields (name, scopes, custodian, expiry —
       // key material only as a hash; the console returns the value unredacted and the lab never does).
@@ -558,7 +582,6 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
             finishNotRun(0, 'Not run: the delegated token carries no act claim, so the gateway was not called.');
           } else {
             addToken('delegated token (REAL, exchange 2: for the gateway)', delegated, `REAL delegated token: your subject, the agent in the act claim, the gateway audience and scope. Shown raw for teaching.${audNote}`, true);
-            // MA10 in Real writes no credential-broker step: the agent presents this delegated token, and whether a stored credential is injected downstream is not something this lab can see.
             const seen = [];
             try { const gw = await gatewayLeg({ token: delegated, vertical, tool, uc, tp, push, notRun, seen, traceId: trace.traceId, session }); outcome = gw.outcome; reply = gw.reply; } finally { gatewayTrace = realExchanges(seen, { url: config.gatewayUrl, token: delegated }); }
           }
