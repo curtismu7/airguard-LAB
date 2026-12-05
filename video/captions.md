@@ -863,7 +863,7 @@ This run asks for the approval before it calls the refund tool. PingOne reaches 
 MA6 · A refund the gateway's policy holds
 
 ## Lead
-The Agent Gateway's policy holds the refund call; the lab collects an approval by CIBA and sends the same call again.
+The gateway's policy holds the refund call; the lab gets an approval by CIBA and resends the same call.
 
 ## Column A: Products used
 - PingOne SSO
@@ -876,7 +876,7 @@ The Agent Gateway's policy holds the refund call; the lab collects an approval b
 - The same call, sent again, ran
 
 ## Verdict
-Held by the policy; after the approval, the call ran.
+Held by the policy; it ran after the approval.
 
 ---
 
