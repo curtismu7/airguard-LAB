@@ -14,7 +14,7 @@ export const CP_LAYERS = [
 // One scene's view of the control plane: every layer listed, the ones this scene
 // exercises marked HOT with the catalog's own productRoles sentence for the slice.
 export default function ControlPlaneRail({ uc: scene, real = false }) {
-  // Real MA10 makes a model-key call, not the brokered AWS credential the catalog describes: none of that scene's catalog claims is shown beside the run.
+  // Real MA10 does not show the brokered AWS credential the catalog describes (with the LLM route set it makes a model-key call): none of that scene's catalog claims is shown beside it.
   const otherStory = real && scene?.id === "MA10";
   const uc = otherStory ? null : scene;
   const roles = uc?.productRoles || null;
@@ -38,7 +38,7 @@ export default function ControlPlaneRail({ uc: scene, real = false }) {
         </ol>
       )}
       {!scene && <p className="muted">Pick a scene to see which layers it exercises.</p>}
-      {otherStory && <p className="muted" data-testid="cp-catalog-note">The catalog describes a brokered AWS credential for this scene. This Real run shows only the model-key call: see its steps.</p>}
+      {otherStory && <p className="muted" data-testid="cp-catalog-note">The catalog describes a brokered AWS credential for this scene. A Real run shows only what its own steps record: see its steps.</p>}
       {uc && real && <p className="muted" data-testid="cp-catalog-note">This panel describes the product, from the catalog; it is not what this run did. A Real run shows only what its own steps record.</p>}
       {uc && (
         <>

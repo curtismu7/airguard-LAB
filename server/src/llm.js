@@ -89,9 +89,14 @@ export function llmBrokeredHop(r, cfg) {
   const base = { kind: 'llm-brokered-call', label };
   // What an answer shows: the Privilege route accepted the key as one of its own virtual keys (it refuses a key it does not know) and a model answered. Nothing about what else the agent holds.
   if (r.kind === 'answer') return { ...base, verdict: 'ok', request: shown(cfg, LLM_KEY_NAME), response: { status: 200, body: { model: r.model, usage: r.usage } }, note: 'the Privilege AI gateway accepted the virtual key and returned a model answer' };
-  const why = r.kind === 'not-sent' ? 'the configured key looks like an Anthropic API key (sk-ant-), not a Privilege virtual key, so nothing was sent'
-    : r.kind === 'none' ? `the LLM call got no answer: ${r.error}` : `the LLM gateway answered HTTP ${r.status}${r.code ? ` (${r.code})` : ''}${r.empty ? ' with no model answer' : ''}`;
-  return { ...base, ...skip(label, why), kind: 'llm-brokered-call' };
+  // The gateway's own refusal of the key (401: a key it does not know; 403: not allowed) is a refusal with its reason, not a call that did not run.
+  if (r.kind === 'other' && (r.status === 401 || r.status === 403)) {
+    const reason = `the gateway refused the key: HTTP ${r.status}${r.code ? ` (${r.code})` : ''}`;
+    return { ...base, label: 'Model call through the Privilege AI gateway: the key was refused', verdict: 'deny', request: shown(cfg, LLM_KEY_NAME), response: { status: r.status }, decision_reason: reason, note: reason };
+  }
+  if (r.kind === 'not-sent') return { ...base, ...skip('Model call: not sent (the configured key looks like a provider key)', 'the configured key looks like an Anthropic API key (sk-ant-), not a Privilege virtual key, so nothing was sent'), kind: 'llm-brokered-call' };
+  const why = r.kind === 'none' ? `the LLM call got no answer: ${r.error}` : `the LLM gateway answered HTTP ${r.status}${r.code ? ` (${r.code})` : ''}${r.empty ? ' with no model answer' : ''}`;
+  return { ...base, ...skip('Model call through the Privilege AI gateway: no model answer', why), kind: 'llm-brokered-call' };
 }
 
 // MA3's loop: up to LOOP_MAX calls on the capped key, stopping at the first call that is not an answer. Returns hop partials in order.

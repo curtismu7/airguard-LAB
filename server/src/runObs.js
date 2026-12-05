@@ -150,7 +150,7 @@ export const eventsOf = (run) => (run?.mode === 'live' ? realEvents(run) : mockE
 export function reasonFor(layer, run, real, ranKinds) {
   if (run?.kind === 'guided') return 'A guided page: the lab opens the product\'s own page and ran nothing, so no layer made a decision.';
   const stopped = (run.hops || []).some((h) => h.verdict === 'deny') && !ranKinds.has('tool-dispatched');
-  const modelOnly = (ranKinds.has('llm-call') || ranKinds.has('llm-plan')) && !ranKinds.has('gateway-check');
+  const modelOnly = (ranKinds.has('llm-call') || ranKinds.has('llm-plan') || ranKinds.has('llm-brokered-call')) && !ranKinds.has('gateway-check');
   const tail = {
     person: 'No sign-in or approval step answered on this run.',
     agent: 'No token exchange answered on this run.',

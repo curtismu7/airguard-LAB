@@ -170,6 +170,7 @@ class SceneHops(unittest.TestCase):
         self.assertTrue(claims.check("MA10", ran)[0])
         self.assertFalse(claims.check("MA10", [hop(1, "sign-in"), hop(2, "llm-brokered-call", verdict="skip", source="not-run")])[0])
         self.assertFalse(claims.check("MA10", [hop(1, "sign-in"), hop(2, "llm-brokered-call", source="mock")])[0])
+        self.assertFalse(claims.check("MA10", [hop(1, "sign-in"), hop(2, "llm-brokered-call", verdict="deny")])[0])   # the gateway refused the key
         self.assertEqual([h["decision"] for h in proof_inputs.proof_hops({"MA10": ran}, real=True)], [None, "allowed", None])
     def test_an_allowed_caption_needs_its_own_step_really_run_and_ok(self):
         refused_token = [hop(1, "sign-in"), hop(2, "actor-token", verdict="deny")]

@@ -25,7 +25,8 @@ export const ACTORS = {
 // What an actor is called when the step it takes part in really ran: the table above describes the Mock actors, and a Real run must not read as mock.
 const REAL = {
   idp: { label: "Identity provider", role: "The identity provider. It signs the customer in and issues and exchanges tokens." },
-  llm: { role: "The agent's model. Each step shows what was sent to it and whether it was answered.", sees: "what the step's request shows" },
+  // never: the Mock text ("any token or secret") is not true of a Real model call made with a virtual key; say what such a call does not carry
+  llm: { role: "The agent's model. Each step shows what was sent to it and whether it was answered.", sees: "what the step's request shows", never: "the customer's tokens" },
 };
 // A step reads as real when it really ran, or when it is a skipped ("not-run") step of a run that did: a Real run never reads as mock.
 export const readsReal = (hop, hops) => hop.source === "real" || (hop.source === "not-run" && (hops || []).some((h) => h.source === "real"));

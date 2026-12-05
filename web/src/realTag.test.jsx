@@ -17,4 +17,7 @@ describe("a Real run is tagged by what its steps did", () => {
     const refused = { kind: "real", hops: [{ n: 1, kind: "sign-in", source: "real" }, { n: 2, kind: "token-exchange", source: "not-run" }, { n: 3, kind: "gateway-check", source: "not-run" }] };
     expect(realTag(refused)).toBe("Real: sign-in, live services");
   });
+  it("names Privilege for MA10's virtual-key model call", () => {
+    expect(realTag(run(["sign-in", "llm-brokered-call"]))).toBe("Real: sign-in, Privilege AI gateway");
+  });
 });

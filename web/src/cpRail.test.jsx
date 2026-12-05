@@ -17,7 +17,8 @@ describe("the side panel's catalog text is marked as such in Real", () => {
     const text = screen.getByTestId("cp-rail").textContent;
     expect(text).not.toMatch(/inject|swaps the caller|operator credential|“story”/i);
     expect(screen.queryAllByText("this scene")).toHaveLength(0);
-    expect(screen.getByTestId("cp-catalog-note").textContent).toMatch(/only the model-key call/);
+    expect(screen.getByTestId("cp-catalog-note").textContent).toMatch(/catalog describes a brokered AWS credential/);
+    expect(screen.getByTestId("cp-catalog-note").textContent).not.toMatch(/model-key call/);   // true whatever this run did (the LLM route may be unset)
     cleanup();
     render(<ControlPlaneRail uc={{ ...full, id: "MA1" }} real />);
     expect(screen.getByTestId("cp-rail").textContent).toMatch(/swaps the caller bearer/);

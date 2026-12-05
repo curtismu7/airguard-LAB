@@ -195,6 +195,12 @@ const REAL_HOP_TEXT = {
   'llm-brokered-call': { title: 'Model call with a virtual key (real)', fact: 'the agent sends a Privilege key, not a provider key', spec: { none: true, why: 'A real call to the Privilege AI gateway\'s LLM route with a Privilege virtual key. The gateway refuses a key it does not know; when it accepts the key, it calls the model with the provider\'s key it holds. This lab sees the gateway\'s answer, not that step.', failure: 'Giving every agent the provider\'s key: one leaked agent then leaks it for everything.' } },
   'llm-call': { title: 'LLM call through the gateway (real)', fact: 'the gateway answered, or refused the key\'s limit', spec: { none: true, why: 'A real call to the Privilege AI gateway\'s LLM route with the capped virtual key. The key carries its own rate limit; when the limit is reached the gateway refuses the call itself, with its own status and reason, before any model is asked. An answered call is allowed; a refusal is shown only when the gateway sent one.', failure: 'Limiting spend in the agent\'s own code. A runaway loop is stopped at the gateway, per key, so the limit holds whatever the agent does.' } },
 };
+// A hop of these kinds that was not answered keeps the real explanation but not the answered title and fact (a failed call never reads as answered or as sent).
+const REAL_HOP_TEXT_NOT_OK = {
+  'llm-plan': () => ({ title: 'Agent: model question (real call, no answer)', fact: 'no model answer on this run' }),
+  'llm-brokered-call': (h) => (h.verdict === 'deny' ? { title: 'Model call with a virtual key: refused (real)', fact: 'the gateway refused the key' }
+    : { title: 'Model call with a virtual key: no answer', fact: /looks like an Anthropic/.test(h.note || '') ? 'not sent: the key looks like a provider key' : 'no model answer on this run' }),
+};
 
 export function createReal({ config = { problem: 'not configured' }, missing = FULL_REQUIRED, wanted = false, fetchImpl = (...a) => globalThis.fetch(...a), timeoutMs = TIMEOUT_MS, maxBytes = MAX_BODY_BYTES, now = Date.now, gatewayFetch } = {}) {
   const configured = () => !config.problem;
@@ -304,7 +310,7 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
         schema: 'meridian-air-run/1', mode: 'live', kind: 'real', useCase: { id: uc.id, track: uc.track, title: uc.title, maturity: uc.maturity, flag: uc.flag }, vertical,
         expectedOutcome: uc.expectedOutcome, real: { level: 'full', tool }, labSimulated: false, computed: false, persona: null, outcome, matchesExpected: null, reply, gatewayTrace,
         // REAL_HOP_TEXT applies to a real hop and a skipped (not-run) one of these kinds; a Mock hop keeps the catalog text.
-        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); const own = h.source !== 'mock' ? REAL_HOP_TEXT[h.kind] : null; const t = own ? { ...e, ...own } : e; return shortTitle ? { ...t, title: shortTitle } : t; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
+        hops: hops.map(({ shortTitle, ...h }) => { const e = enrichHop(h, HOP_CATALOG, h.decision ? { decision: h.decision } : undefined, { tokens: 'redact' }); const own = h.source !== 'mock' ? REAL_HOP_TEXT[h.kind] : null; const notOk = own && h.verdict !== 'ok' && REAL_HOP_TEXT_NOT_OK[h.kind] ? REAL_HOP_TEXT_NOT_OK[h.kind](h) : null; const t = own ? { ...e, ...own, ...notOk } : e; return shortTitle ? { ...t, title: shortTitle } : t; }), tokens, traceId: trace.traceId, traceparent: formatTraceparent(trace.traceId, rootSpan),
         narration: reply?.text ?? '', ...extra });
 
   // One Real run of a use case the gate let through. session: the workspace's sign-in. Never throws for a refusal by PingOne or the gateway (those
@@ -475,7 +481,9 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
           push(answered ? { kind: 'agent-reply', label: 'Agent reply: what the virtual-key call showed', from: 'agent', to: 'page', verdict: 'ok', traceparent: tp(), response: { reply: text } }
             : { kind: 'agent-reply', label: 'Agent reply: not written, the call did not complete', from: 'agent', to: 'page', verdict: 'skip', source: 'not-run', traceparent: tp(), note: text });
           // The run is headed by what it does, not by the catalog's credential-broker title.
-          return runEnvelope({ uc: { ...uc, title: 'A model call with a Privilege virtual key' }, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: answered ? 'REAL_PERMIT' : 'REAL_TOOL_ERROR', reply: { who: 'Agent', text }, gatewayTrace: [] });
+          const refused = hop.verdict === 'deny';
+          const title = answered ? 'A model call with a Privilege virtual key' : refused ? 'A model call through the Privilege AI gateway: the key was refused' : 'A model call through the Privilege AI gateway: no model answer';
+          return runEnvelope({ uc: { ...uc, title }, vertical, tool, trace, rootSpan, tp, hops, tokens, outcome: answered ? 'REAL_PERMIT' : refused ? 'REAL_DENY' : 'REAL_TOOL_ERROR', reply: { who: 'Agent', text }, gatewayTrace: [] });
         }
       }
       // MA5's Real path: the badge is the owner's Privilege Agent Registry, read live over the local

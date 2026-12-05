@@ -61,13 +61,13 @@ async function startFakeLlm({ behaviour = 'limits', normal = 'ok' } = {}) {
 }
 
 // env: which MA_LLM_* names the lab's env file carries
-async function withLlm(fn, { behaviour, normal, env: which = ['url', 'model', 'key', 'limited'] } = {}) {
+async function withLlm(fn, { behaviour, normal, env: which = ['url', 'model', 'key', 'limited'], keyValue } = {}) {
   const p1 = await startFakePingOne(); p1.state.full = { signin: 'ok', exchange: 'ok' };
   const gw = await startFakeGateway({ behaviour: 'ok', isDelegated: (t) => p1.issued.delegated.has(t) });
   const llm = await startFakeLlm({ behaviour, normal });
   const lines = [];
   if (which.includes('url')) lines.push(`MA_LLM_URL=${llm.url}`); if (which.includes('model')) lines.push(`MA_LLM_MODEL=${MODEL}`);
-  if (which.includes('key')) lines.push(`MA_LLM_KEY=${KEY}`); if (which.includes('limited')) lines.push(`MA_LLM_KEY_LIMITED=${KEY_LIMITED}`);
+  if (which.includes('key')) lines.push(`MA_LLM_KEY=${keyValue ?? KEY}`); if (which.includes('limited')) lines.push(`MA_LLM_KEY_LIMITED=${KEY_LIMITED}`);
   const envFile = path.join(os.tmpdir(), `ma-llm-test-${process.pid}-${Date.now()}.env`);
   fs.writeFileSync(envFile, `${lines.join('\n')}\n`, { mode: 0o600 });
   const was = process.env.MA_ENV_FILE; process.env.MA_ENV_FILE = envFile;   // liveSettingsFor() reads the process env
@@ -306,13 +306,47 @@ test('MA10 Real: one call with the virtual key through the Privilege AI gateway,
   });
 });
 
-test('MA10 Real: a refused call is said as it was, and nothing reads as brokered or answered', async () => {
+test('MA10 Real: a key the gateway refuses is a refusal with its reason, and nothing says it was sent, accepted or answered', async () => {
   await withLlm(async (url) => {
     const r = await go(url, 'MA10');
     const h = r.hops.find((x) => x.kind === 'llm-brokered-call');
-    assert.equal(h.verdict, 'skip'); assert.equal(h.source, 'not-run'); assert.match(h.note, /HTTP 401/);
+    assert.equal(h.verdict, 'deny'); assert.equal(h.source, 'real'); assert.match(h.decision_reason, /HTTP 401/);
     assert.equal(r.hops.at(-1).verdict, 'skip');
-    assert.doesNotMatch(`${h.title} ${h.fact} ${h.note} ${JSON.stringify(h.spec)} ${r.reply.text}`, /model answered|the model answers\b|\bnever\b/i, 'a failed call never reads as answered');
+    const said = `${h.label} ${h.title} ${h.fact} ${h.note} ${r.reply.text} ${r.useCase.title}`;
+    assert.doesNotMatch(said, /sends a Privilege key|accepted|model answered|the model answers\b|\bnever\b/i, said);
+    assert.match(said, /refused/i);
+    const rows = r.runObservability.rows;
+    assert.ok(rows.some((x) => x.layer === 'privilege' && x.outcome === 'refused'), 'the Privilege AI gateway answered (with a refusal): a row, not "no Privilege step answered"');
+    assert.match(rows.find((x) => x.layer === 'gateway').message, /Agent Gateway was not called/);
+  }, { normal: 'unauthorized' });
+});
+
+test('MA10 Real: a provider-format key is never sent, and the step says so, not that a key was sent', async () => {
+  await withLlm(async (url, { llm }) => {
+    const r = await go(url, 'MA10');
+    assert.equal(llm.seen.length, 0, 'nothing reached the gateway');
+    const h = r.hops.find((x) => x.kind === 'llm-brokered-call');
+    assert.equal(h.verdict, 'skip'); assert.match(h.note, /looks like an Anthropic API key/);
+    assert.doesNotMatch(`${h.label} ${h.title} ${h.fact} ${r.useCase.title}`, /sends a Privilege key|accepted|answered/i);
+    assert.doesNotMatch(JSON.stringify(r), /sk-ant-test-not-a-real-key/);
+  }, { keyValue: 'sk-ant-test-not-a-real-key' });
+});
+
+test('MA10 Real: an answered run logs the model call under Privilege and says the Agent Gateway was not called', async () => {
+  await withLlm(async (url) => {
+    const r = await go(url, 'MA10');
+    const rows = r.runObservability.rows;
+    assert.ok(rows.some((x) => x.layer === 'privilege' && x.outcome === 'allowed'));
+    assert.match(rows.find((x) => x.layer === 'gateway').message, /Agent Gateway was not called/);
+  });
+});
+
+test('MA2 Real: a plan call with no answer does not read as answered', async () => {
+  await withLlm(async (url) => {
+    const r = await go(url, 'MA2');
+    const plan = r.hops.find((h) => h.kind === 'llm-plan');
+    assert.notEqual(plan.verdict, 'ok');
+    assert.doesNotMatch(`${plan.title} ${plan.fact}`, /model answers/i, `${plan.title} ${plan.fact}`);
   }, { normal: 'unauthorized' });
 });
 
