@@ -2,7 +2,7 @@
 // initialize, notifications/initialized, tools/list and tools/call, records every request (method, headers, body), and checks that the bearer is
 // a token the fake PingOne issued by exchange (with act). state.behaviour picks a variant:
 //   'ok' | 'sse' (answers as an event stream) | 'deny' (403 + X-Gw-Audit-Trail on tools/call) | 'token' (401 + WWW-Authenticate on initialize)
-//   | 'hold' (428 on tools/call) | 'down' (503 on initialize) | 'tool-error' (isError result) | 'no-tool' (tools/list without the tool)
+//   | 'hold' (428 on tools/call) | 'hold-once' (428 on the first tools/call of the scene's tool, then it runs; state.holds counts them) | 'permit-approval-audit' (200, with an audit trail naming an approval policy) | 'down' (503 on initialize) | 'tool-error' (isError result) | 'no-tool' (tools/list without the tool)
 //   | 'redirect' (307 on initialize to /elsewhere, counted in state.elsewhere) | 'one-account' (get_my_accounts lists one account)
 //   | 'audit-ctl' (403 with control characters in the audit trail's decision)
 import http from 'node:http';
@@ -22,7 +22,7 @@ const RESULTS = {
 
 export async function startFakeGateway({ behaviour = 'ok', isDelegated = () => true } = {}) {
   const seen = [];
-  const state = { behaviour, elsewhere: 0 };
+  const state = { behaviour, elsewhere: 0, holds: 0 };
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
@@ -51,6 +51,8 @@ export async function startFakeGateway({ behaviour = 'ok', isDelegated = () => t
           if (b === 'deny') return reply(403, { error: 'forbidden' }, { 'x-gw-audit-trail': AUDIT_TRAIL });
           if (b === 'audit-ctl') return reply(403, { error: 'forbidden' }, { 'x-gw-audit-trail': JSON.stringify({ decision: 'DENY\u0007\u001b[31m' }) });
           if (b === 'hold') return reply(428, { error: 'approval_required' });
+          if (b === 'permit-approval-audit') return reply(200, { jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: JSON.stringify({ ok: true, tool: name }) }] } }, { 'x-gw-audit-trail': JSON.stringify([{ stage: 'authorize', decision: 'PERMIT', policy: 'refund-approval-rule' }]) });
+          if (b === 'hold-once' && state.holds === 0) { state.holds += 1; return reply(428, { error: 'approval_required' }); }
           if (b === 'tool-error') return reply(200, { jsonrpc: '2.0', id: rpc.id, result: { isError: true, content: [{ type: 'text', text: 'fake: the account was not found' }] } });
         }
         const out = b === 'one-account' && name === 'get_my_accounts' ? { accounts: RESULTS.get_my_accounts.accounts.slice(0, 1) } : Object.hasOwn(RESULTS, name) ? RESULTS[name] : { ok: true, tool: name };

@@ -69,24 +69,15 @@ class SceneClaims(unittest.TestCase):
         self.assertTrue(claims.check("MA1", self.PERMIT + ran)[0]); self.assertFalse(claims.check("MA1", self.DENY + ran)[0])
         self.assertFalse(claims.check("MA1", self.PERMIT)[0], "a decision alone: the call was never dispatched")
     def test_the_refusal_scene_needs_a_refusal_with_a_reason(self):
-        self.assertTrue(claims.check("MA7", self.DENY)[0])   # MA7: a refusal that names its reason (the generic gateway or Authorize deny)
-        met, expected, saw = claims.check("MA7", self.PERMIT)
-        self.assertFalse(met); self.assertIn("refusal", expected); self.assertIn("allowed", saw)
+        # MA7 (2026-12-05) is AI Guard's own block on the guarded key: a generic gateway or Authorize deny, even with a reason, is not its claim
+        met, expected, saw = claims.check("MA7", self.DENY)
+        self.assertFalse(met); self.assertIn("llm-guarded-call", expected); self.assertIn("no llm-guarded-call hop", saw)
         # MA3 (2026-12-01) is the LLM loop's own refusal: a generic gateway or Authorize deny, even with a reason, is not its claim
         met, expected, saw = claims.check("MA3", self.DENY)
         self.assertFalse(met); self.assertIn("llm-call", expected); self.assertIn("no llm-call hop", saw)
         self.assertFalse(claims.check("MA3", [hop(2, "gateway-check", verdict="deny")])[0])   # a refusal with no named reason is not the claim
-    def test_the_approval_scene_needs_a_hold_hop(self):
+    def test_the_approval_scene_is_never_met_by_a_permit_or_a_bare_hold(self):
         self.assertFalse(claims.check("MA6", self.PERMIT)[0])
-        approved = self.PERMIT + [hop(3, "ciba-poll", verdict="held"), hop(4, "ciba-poll"), hop(5, "tool-dispatched")]
-        self.assertTrue(claims.check("MA6", approved)[0])
-        # "money moves only when a person says so": a hold alone, a denial, a timeout or an approval with no call after it is not that
-        self.assertFalse(claims.check("MA6", self.PERMIT + [hop(3, "ciba-poll", verdict="held")])[0])
-        self.assertFalse(claims.check("MA6", self.PERMIT + [hop(3, "ciba-poll", verdict="held"), hop(4, "ciba-poll", verdict="deny")])[0])
-        self.assertFalse(claims.check("MA6", self.PERMIT + [hop(3, "ciba-poll", verdict="held"), hop(4, "ciba-poll")])[0])
-        # an approval request that failed, or a step written before it was answered, is not a hold
-        self.assertFalse(claims.check("MA6", self.PERMIT + [hop(3, "ciba-authorize"), hop(4, "ciba-authorize", verdict="deny")])[0])
-        self.assertFalse(claims.check("MA6", self.PERMIT + [hop(3, "ciba-authorize"), hop(4, "ciba-poll", verdict="deny")])[0])
         self.assertFalse(claims.check("MA6", [hop(2, "gateway-check", verdict="obligation")])[0])
     def test_not_run_hops_are_ignored_and_no_run_record_means_unmet(self):
         self.assertFalse(claims.check("MA3", [hop(2, "gateway-check", verdict="deny", decision_reason="x", source="not-run")])[0])
@@ -156,6 +147,68 @@ class LlmClaims(unittest.TestCase):
         self.assertFalse(claims.check("MA2", chain + [hop(3, "llm-plan", verdict="skip", source="not-run")])[0])
         self.assertFalse(claims.check("MA2", chain + [hop(3, "llm-plan", source="mock")])[0], "a Mock llm-plan never backs a Real caption")
         self.assertFalse(claims.check("MA2", [h for h in chain if h["kind"] != "tool-dispatched"] + [hop(3, "llm-plan", source="real")])[0], "the plan alone: the call was never dispatched")
+
+class GuardClaims(unittest.TestCase):
+    """MA7 Real (2026-12-05): the prompt injection is blocked by AI Guard on the guarded Privilege model key, with the gateway's own content_blocked reason."""
+    BLOCK = "content_blocked: request blocked by security policy: prompt_injection"
+    def test_ai_guards_own_block_is_the_claim(self):
+        ran = [hop(1, "sign-in"), hop(2, "llm-guarded-call", verdict="deny", decision_reason=self.BLOCK, category="prompt_injection"), hop(3, "agent-reply")]
+        met, expected, saw = claims.check("MA7", ran); self.assertTrue(met, saw); self.assertIn("content_blocked", expected)
+    def test_anything_else_is_not_the_claim(self):
+        for bad in ([hop(2, "llm-guarded-call")],                                                                   # the attack passed
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason="the gateway refused the key: HTTP 401")],   # a refused key is not AI Guard
+                    [hop(2, "llm-guarded-call", verdict="deny")],                                                   # no reason on the record
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason=self.BLOCK, source="mock")],        # a Mock block
+                    [hop(2, "llm-guarded-call", verdict="skip", source="not-run", decision_reason=self.BLOCK)],
+                    [hop(2, "gateway-check", verdict="deny", decision_reason=self.BLOCK)],                          # the right words on another step
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason="content_blocked: request blocked by security policy: jailbreak")],   # another category: the wording names prompt_injection
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason="content_blocked: no message")],   # a block that names no category
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason="content_blocked: request blocked by security policy: data_exfiltration; prompt_injection_like")],   # not the category word itself
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason="content_blocked: request blocked by security policy: jailbreak (prompt_injection score 0.41)", category=None)],   # the word in free text: the recorded category decides
+                    [hop(2, "llm-guarded-call", verdict="deny", decision_reason=self.BLOCK, category="jailbreak")]):   # the recorded category is another one
+            self.assertFalse(claims.check("MA7", [hop(1, "sign-in")] + bad)[0], bad)
+
+class Ma6Approval(unittest.TestCase):
+    def test_the_take_passes_its_ma6_variant_to_the_claim_and_picks_that_wording(self):
+        src = open(os.path.join(os.path.dirname(__file__), "take.py")).read()
+        self.assertIn('approval=MA6_APPROVAL', src); self.assertIn('f"ma6-{MA6_APPROVAL}"', src)
+        md = open(os.path.join(os.path.dirname(__file__), "captions.md")).read()
+        for v in ("ma6", "ma6-authorize", "ma6-privilege-hitl"): self.assertIn(f"# Slide: {v}-real\n", md); self.assertIn(f"# Step: {v}-real\n", md)
+    """MA6 Real (2026-12-05): three approval variants, each met only by its own ordered pattern of REAL hops, and only when it is the variant the wording claims."""
+    LAB = [hop(1, "sign-in"), hop(2, "gateway-check"), hop(3, "ciba-authorize", asked_by="lab"), hop(4, "ciba-poll", verdict="held"), hop(5, "ciba-poll"), hop(6, "authorize-decision"), hop(7, "tool-dispatched")]
+    AUTH = [hop(1, "sign-in"), hop(2, "gateway-check"), hop(3, "authorize-decision", verdict="held"), hop(4, "ciba-authorize", asked_by="gateway-hold"), hop(5, "ciba-poll", verdict="held"),
+            hop(6, "ciba-poll"), hop(7, "authorize-decision"), hop(8, "tool-dispatched")]
+    DOOR = [hop(1, "sign-in"), hop(2, "privilege-hitl-hold", verdict="held"), hop(3, "privilege-hitl-call", approved=True)]
+    def test_each_variant_meets_its_own_wording(self):
+        self.assertTrue(claims.check("MA6", self.LAB)[0], "lab-ciba is the default wording")
+        self.assertTrue(claims.check("MA6", self.LAB, approval="lab-ciba")[0])
+        self.assertTrue(claims.check("MA6", self.AUTH, approval="authorize")[0])
+        self.assertTrue(claims.check("MA6", self.DOOR, approval="privilege-hitl")[0])
+    def test_a_run_of_one_variant_never_backs_another_variants_wording(self):
+        for hops, wrong in ((self.LAB, "authorize"), (self.LAB, "privilege-hitl"), (self.AUTH, "lab-ciba"), (self.DOOR, "lab-ciba"), (self.DOOR, "authorize")):
+            met, _, saw = claims.check("MA6", hops, approval=wrong); self.assertFalse(met, (wrong, saw)); self.assertIn(f"wording is for {wrong}", saw)
+        self.assertFalse(claims.check("MA6", self.LAB, approval="phone")[0], "an unknown variant is never met")
+    def test_lab_ciba_needs_the_approval_before_the_call(self):
+        tool_first = [hop(1, "sign-in"), hop(2, "tool-dispatched"), hop(3, "ciba-authorize", asked_by="lab"), hop(4, "ciba-poll"), hop(5, "tool-dispatched")]
+        for bad in (tool_first,
+                    [h for h in self.LAB if h["kind"] != "tool-dispatched"],                                               # approved, but no call
+                    [h if h["n"] != 5 else hop(5, "ciba-poll", verdict="deny") for h in self.LAB],                          # declined
+                    [h if h["n"] != 5 else hop(5, "ciba-poll", source="mock") for h in self.LAB],                           # a Mock approval
+                    [h if h["n"] != 3 else hop(3, "ciba-authorize", asked_by="gateway-hold") for h in self.LAB]):            # asked after a hold: not the lab asking
+            self.assertFalse(claims.check("MA6", bad)[0], bad)
+    def test_authorize_needs_the_gateways_hold_first(self):
+        no_hold = [h for h in self.AUTH if not (h["kind"] == "authorize-decision" and h["verdict"] == "held")]
+        self.assertFalse(claims.check("MA6", no_hold, approval="authorize")[0])
+        late_hold = [h if h["n"] != 3 else hop(9, "authorize-decision", verdict="held") for h in self.AUTH]
+        self.assertFalse(claims.check("MA6", late_hold, approval="authorize")[0])
+        self.assertFalse(claims.check("MA6", [h for h in self.AUTH if h["kind"] != "tool-dispatched"], approval="authorize")[0])
+    def test_privilege_hitl_needs_the_doors_hold_then_the_approved_call(self):
+        for bad in ([hop(1, "sign-in"), hop(2, "privilege-hitl-call")],                                                     # ran with no hold
+                    [hop(1, "sign-in"), hop(2, "privilege-hitl-hold", verdict="held"), hop(3, "privilege-hitl-call", verdict="deny")],
+                    [hop(1, "sign-in"), hop(2, "privilege-hitl-hold", verdict="held"), hop(3, "privilege-hitl-call", verdict="skip", source="not-run", approved=True)],
+                    [hop(1, "sign-in"), hop(2, "privilege-hitl-hold", verdict="held"), hop(3, "privilege-hitl-call")],                  # ran, but not recorded as approved
+                    [hop(1, "sign-in"), hop(3, "privilege-hitl-hold", verdict="held"), hop(2, "privilege-hitl-call", approved=True)]):    # the call before the hold
+            self.assertFalse(claims.check("MA6", bad, approval="privilege-hitl")[0], bad)
 
 class SceneHops(unittest.TestCase):
     CHAIN = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(7, "tool-dispatched"), hop(9, "agent-reply")]

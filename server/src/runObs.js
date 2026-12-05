@@ -102,8 +102,8 @@ function realEvents(run) {
     const refusedOrInfo = st !== null && st >= 400 && st < 500 ? 'refused' : 'info';
     switch (h.kind) {
       case 'sign-in': add('person', 'signin', h.verdict === 'ok' ? 'allowed' : refusedOrInfo, h.verdict === 'ok' ? 'PingOne answered the sign-in (pi.flow); the lab holds the answer' : 'PingOne did not complete the sign-in', 'PingOne (API response)'); break;
-      case 'ciba-authorize': add('person', 'approval', 'info', h.verdict === 'ok' ? 'PingOne accepted the CIBA request (bc-authorize); the approval is on the approver\'s own authenticator' : 'PingOne did not accept the CIBA request', 'PingOne (API response)'); break;
-      case 'ciba-poll': if (h.verdict === 'ok') add('person', 'approval', 'allowed', 'PingOne issued the CIBA token: the approver approved', 'PingOne (API response)'); else if (h.verdict === 'deny') add('person', 'approval', 'info', 'The approval did not arrive in time', 'PingOne (API response)'); break;
+      case 'ciba-authorize': add('person', 'approval', 'info', h.verdict === 'ok' ? 'PingOne accepted the CIBA request (bc-authorize); the approval is on the approver\'s own authenticator' : `The CIBA request got no usable answer (${text(h.note, 120) || 'no reason recorded'})`, h.verdict === 'ok' ? 'PingOne (API response)' : 'the lab (what it received)'); break;
+      case 'ciba-poll': if (h.verdict === 'ok') add('person', 'approval', 'allowed', 'PingOne issued the CIBA token: the approver approved', 'PingOne (API response)'); else if (h.verdict === 'deny') add('person', 'approval', 'info', `The approval did not complete (${text(h.note, 120) || 'no reason recorded'})`, 'PingOne (API response)'); break;
       case 'actor-token': case 'live-actor-token': add('agent', 'agent', h.verdict === 'ok' ? 'allowed' : refusedOrInfo, h.verdict === 'ok' ? 'PingOne issued the agent its own client-credentials token' : 'PingOne did not issue the agent token', 'PingOne (API response)'); break;
       case 'token-exchange': {
         exchanges += 1;
@@ -128,12 +128,17 @@ function realEvents(run) {
       case 'tool-dispatched': add('resource', 'tool', h.verdict === 'ok' ? 'allowed' : 'refused', h.verdict === 'ok' ? 'The MCP server ran the tool and answered' : 'The MCP server answered with an error', 'MCP server (API response)'); break;
       case 'personal-agent-lookup': if (h.to === 'registry') add('privilege', 'registry', h.verdict === 'ok' ? 'allowed' : 'info', h.verdict === 'ok' ? 'The Agent Registry answered the read (console API)' : 'The Agent Registry gave no usable answer', 'Agent Registry (API response)'); break;
       case 'a2a-protocol-message': if (h.verdict === 'ok') add('gateway', 'a2a', 'allowed', 'The partner agent answered through the gateway', 'Agent Gateway (API response)'); else if (h.verdict === 'deny') add('gateway', 'a2a', 'info', 'The partner agent call did not complete', 'Agent Gateway (API response)'); break;
-      case 'llm-plan': case 'llm-call': case 'llm-brokered-call': {   // MA2's plan call, MA3's loop and MA10's virtual-key call: real calls to the Privilege AI gateway's LLM route; a skipped (not-run) hop is not a row
+      case 'llm-plan': case 'llm-call': case 'llm-brokered-call': case 'llm-guarded-call': {   // MA2's plan call, MA3's loop and MA10's virtual-key call: real calls to the Privilege AI gateway's LLM route; a skipped (not-run) hop is not a row
         // Under the Privilege layer: it is the Privilege AI gateway that answered (the gateway layer is the Agent Gateway's).
         if (h.verdict === 'deny') add('privilege', 'llm', 'refused', `The Privilege AI gateway refused the LLM call (${text(h.decision_reason, 120)})`, 'Privilege AI gateway (API response)');
         else if (h.verdict === 'ok') add('privilege', 'llm', 'allowed', `The Privilege AI gateway answered the LLM call (${text(obj(h.response?.body).model, 60) || 'model not named'})`, 'Privilege AI gateway (API response)');
         break;
       }
+      case 'privilege-hitl-hold': add('privilege', 'approval', 'info', 'The Privilege door held the call for a person\'s approval (its hold policy)', 'Privilege MCP door (API response)'); break;
+      case 'privilege-hitl-call':   // MA6's privilege-hitl variant: the door's own answer to the call (after the approval, or with no hold)
+        if (h.verdict === 'ok') add('privilege', 'tool', 'allowed', h.approved ? 'The Privilege door ran the held call on a retry carrying its request id' : 'The Privilege door ran the call with no hold', 'Privilege MCP door (API response)');
+        else if (h.verdict === 'deny') add('privilege', 'tool', 'refused', `The Privilege door did not run the call (${text(h.note, 120)})`, 'Privilege MCP door (API response)');
+        break;
       case 'a2a-mismatch-probe':   // MA4's refused call: a real second call with an invalid credential; only a hop that really ran is a row (a skipped one is not-run)
         if (h.verdict === 'deny') add('gateway', 'a2a', 'refused', `The gateway refused the call sent with an invalid credential (${text(h.decision_reason, 120)})`, 'Agent Gateway (API response)');
         else if (h.verdict === 'ok') add('gateway', 'a2a', 'allowed', 'The gateway accepted the call sent with an invalid credential', 'Agent Gateway (API response)');
@@ -150,7 +155,7 @@ export const eventsOf = (run) => (run?.mode === 'live' ? realEvents(run) : mockE
 export function reasonFor(layer, run, real, ranKinds) {
   if (run?.kind === 'guided') return 'A guided page: the lab opens the product\'s own page and ran nothing, so no layer made a decision.';
   const stopped = (run.hops || []).some((h) => h.verdict === 'deny') && !ranKinds.has('tool-dispatched');
-  const modelOnly = (ranKinds.has('llm-call') || ranKinds.has('llm-plan') || ranKinds.has('llm-brokered-call')) && !ranKinds.has('gateway-check');
+  const modelOnly = (ranKinds.has('llm-call') || ranKinds.has('llm-plan') || ranKinds.has('llm-brokered-call') || ranKinds.has('llm-guarded-call')) && !ranKinds.has('gateway-check');
   const tail = {
     person: 'No sign-in or approval step answered on this run.',
     agent: 'No token exchange answered on this run.',

@@ -11,6 +11,8 @@ import { cibaConfigured } from './ciba.js';
 import { registryConfigured } from './registry.js';
 import { a2aConfigured } from './a2a.js';
 import { siemConfigured } from './siem.js';
+import { llmConfig } from './llm.js';
+import { ma6Approval, ma6Readiness, hitlConfig, hitlConfigured } from './hitl.js';
 
 export const SE_MCP_TOOLS = new Set([
   'get_my_accounts', 'get_account_balance', 'create_transfer', 'get_sensitive_account_details', 'get_branch_hours', 'request_fee_waiver',
@@ -34,7 +36,9 @@ const PRIVILEGE_LANE = /^(privilege-gateway-leg|credential-swap|enterprise-manag
 const APPROVAL = new Set(['ciba-poll', 'ciba-authorize', 'hitl-receipt']);
 
 // { real: true, tool } or { real: false, reason } (fixed words; the reason names the part that keeps it Mock).
-export function realGate(uc, cast, { cibaOk = cibaConfigured(), registryOk = registryConfigured(), a2aOk = a2aConfigured(), siemOk = siemConfigured() } = {}) {
+export function realGate(uc, cast, { cibaOk = cibaConfigured(), registryOk = registryConfigured(), a2aOk = a2aConfigured(), siemOk = siemConfigured(), guardedOk = llmConfig().guardedOk, ma6 = ma6Approval(), hitlOk = hitlConfigured(), hitlTool = hitlConfig().tool } = {}) {
+  // MA7's Real path is the guarded model key (real.js, 2026-12-05). Without it MA7 stays Mock: a generic Real tool call under the "AI Guard blocks" title would claim a block nobody ran.
+  if (uc.id === 'MA7' && !guardedOk) return { real: false, reason: "its AI Guard block needs the guarded Privilege model key (fill MA_LLM_KEY_GUARDED, with MA_LLM_URL, MA_LLM_MODEL and MA_LLM_KEY, in the lab's .env)" };
   // MA9 is the one guided scene with a Real path: the landscape query runs against the live SIEM
   // (MA_SIEM_*), the same stream MA11 reads. Other guided pages stay Mock (the lab shows, not computes).
   if (uc.id === 'MA9') return siemOk ? { real: true, tool: null } : { real: false, reason: "its landscape query needs the SIEM (fill the MA_SIEM_* settings in the lab's .env)" };
@@ -44,7 +48,8 @@ export function realGate(uc, cast, { cibaOk = cibaConfigured(), registryOk = reg
     // MA6 is the one approval scene with a Real path: the CIBA backchannel + poll run against the owner's
     // CIBA app (MA_CIBA_*), the approval arrives on the registered authenticator (FIDO2 passkey), and the
     // mock phone UI mirrors it. Other approval scenes stay Mock. Gated by the CIBA settings' presence.
-    if (uc.id === 'MA6') return cibaOk ? { real: true, tool: 'cancel_airline_reservation' } : { real: false, reason: "its CIBA approval needs the owner's CIBA app (fill the MA_CIBA_* settings in the lab's .env)" };
+    // MA6 picks its approval with MA_MA6_APPROVAL (2026-12-05): lab-ciba and authorize need the CIBA app, privilege-hitl the Privilege door (hitl.js).
+    if (uc.id === 'MA6') return ma6Readiness({ ma6, cibaOk, hitlOk, hitlTool });
     return { real: false, reason: 'its human approval (HITL, CIBA or elicitation) is simulated in this lab' };
   }
   if (Object.hasOwn(TRUSTED_FEATURE, uc.id)) return { real: false, reason: `${TRUSTED_FEATURE[uc.id]} is a trusted-caller feature, and this lab never sends trusted-caller headers` };

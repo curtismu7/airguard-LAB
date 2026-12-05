@@ -81,8 +81,8 @@ export const COMPOSE_ENV = {
     'MA_REGISTRY_URL', 'MA_REGISTRY_TENANT',
     // ... and MA4's Real A2A hop (optional): the partner agent endpoint.
     'MA_A2A_URL',
-    // ... and MA2/MA3's Real LLM route (optional): the Privilege AI gateway URL, the one allowed model and the two virtual keys (secrets, by substitution only).
-    'MA_LLM_URL', 'MA_LLM_MODEL', 'MA_LLM_KEY', 'MA_LLM_KEY_LIMITED',
+    // ... and MA2/MA3/MA7's Real LLM route (optional): the Privilege AI gateway URL, the one allowed model and the three virtual keys (secrets, by substitution only); MA6's approval variant and Privilege door (the door key is a secret).
+    'MA_LLM_URL', 'MA_LLM_MODEL', 'MA_LLM_KEY', 'MA_LLM_KEY_LIMITED', 'MA_LLM_KEY_GUARDED', 'MA_MA6_APPROVAL', 'MA_HITL_URL', 'MA_HITL_KEY', 'MA_HITL_TOOL', 'MA_HITL_ARGS',
     'MA_OBS_URL'],
   fixed: ['PORT', 'MA_BIND', 'MA_PUBLISH', 'ALLOW_MOCK_SIGNIN', 'MA_DEPLOY_MODE', 'MA_LIVE_FROM_ENV', 'NODE_EXTRA_CA_CERTS'],
 };
@@ -104,7 +104,7 @@ test('owner 2026-11-09/11-10: no env_file; the container gets exactly the listed
   assert.deepEqual(Object.keys(env).sort(), [...COMPOSE_ENV.substituted, ...COMPOSE_ENV.fixed].sort(), 'exactly these names, no other');
   for (const k of COMPOSE_ENV.substituted) assert.match(env[k], new RegExp(`^\\$\\{${k}:-[^}$]*\\}$`), `${k} comes from its own name by substitution`);
   for (const k of ['PINGONE_ENVIRONMENT_ID', 'PINGONE_REGION', 'PINGONE_CLIENT_ID', 'PINGONE_CLIENT_SECRET', 'MA_ALLOW_LIVE', ...REAL_KEYS.filter((x) => x.startsWith('MA_'))]) assert.equal(env[k], `\${${k}:-}`, `${k} defaults to empty: a clone with no .env is Mock with Real disabled`);
-  assert.deepEqual(Object.keys(env).filter((k) => /SECRET|PASSWORD|TOKEN|KEY|PINGONE|CLIENT|USERNAME|GATEWAY|AUDIENCE|SCOPE|SIEM|CIBA|REGISTRY|TENANT|A2A|LLM|OBS/.test(k)).sort(), [...REAL_KEYS].sort(), 'no other secret-like name: exactly the Real settings the server reads (SIEM names are the optional evidence-leg settings)');
+  assert.deepEqual(Object.keys(env).filter((k) => /SECRET|PASSWORD|TOKEN|KEY|PINGONE|CLIENT|USERNAME|GATEWAY|AUDIENCE|SCOPE|SIEM|CIBA|REGISTRY|TENANT|A2A|LLM|OBS|HITL|MA6_APPROVAL/.test(k)).sort(), [...REAL_KEYS].sort(), 'no other secret-like name: exactly the Real settings the server reads (SIEM names are the optional evidence-leg settings)');
   assert.ok(!Object.keys(env).some((k) => /PASSWORD/.test(k)), 'no password is ever passed: the person types it in the Sign in dialog');
 });
 

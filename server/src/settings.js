@@ -41,7 +41,7 @@ export const FULL_REQUIRED = ['PINGONE_ENVIRONMENT_ID', ...FULL_KEYS];
 // Optional (never required, never makes full Real "wanted"): the scope the agent token and exchange 1 ask for (the scope of the resource whose `act`
 // attribute stamps the agent into the token). Empty or absent means the default; the owner's setup script writes it only when it is not the default.
 export const DEFAULT_AGENT_SCOPE = 'agent:invoke';
-export const OPTIONAL_KEYS = ['MA_AGENT_SCOPE', 'MA_SIEM_URL', 'MA_SIEM_READ_APIKEY', 'MA_CIBA_CLIENT_ID', 'MA_CIBA_CLIENT_SECRET', 'MA_CIBA_LOGIN_HINT', 'MA_REGISTRY_URL', 'MA_REGISTRY_TENANT', 'MA_A2A_URL', 'MA_LLM_URL', 'MA_LLM_MODEL', 'MA_LLM_KEY', 'MA_LLM_KEY_LIMITED', 'MA_OBS_URL'];
+export const OPTIONAL_KEYS = ['MA_AGENT_SCOPE', 'MA_SIEM_URL', 'MA_SIEM_READ_APIKEY', 'MA_CIBA_CLIENT_ID', 'MA_CIBA_CLIENT_SECRET', 'MA_CIBA_LOGIN_HINT', 'MA_REGISTRY_URL', 'MA_REGISTRY_TENANT', 'MA_A2A_URL', 'MA_LLM_URL', 'MA_LLM_MODEL', 'MA_LLM_KEY', 'MA_LLM_KEY_LIMITED', 'MA_LLM_KEY_GUARDED', 'MA_MA6_APPROVAL', 'MA_HITL_URL', 'MA_HITL_KEY', 'MA_HITL_TOOL', 'MA_HITL_ARGS', 'MA_OBS_URL'];
 export const REAL_KEYS = [...LIVE_KEYS, ...FULL_KEYS, ...OPTIONAL_KEYS];
 export function readLiveSettings(file) {
   try {

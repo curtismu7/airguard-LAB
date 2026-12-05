@@ -32,6 +32,10 @@ export const SCOPE = 'fake:mcp:invoke';
 export const AGENT_SCOPE = 'agent:invoke';
 export const AGENT_AUDIENCE = 'fake-agent-audience';
 export const USER_SUB = '99999999-aaaa-4bbb-8ccc-dddddddddddd';
+// MA6's CIBA app (fake values only).
+export const CIBA_CLIENT_ID = 'cccccccc-dddd-4eee-8fff-000000000000';
+export const CIBA_CLIENT_SECRET = ['fake', '-ciba-', 'secret-', 'for-tests-', '2468ace013579bdf'].join('');
+export const AUTH_REQ_ID = 'fake-auth-req-0123456789abcdef';
 const jwt = (claims) => [b64u({ alg: 'RS256', typ: 'JWT', kid: 'fake-kid' }), b64u({ iss: `http://fake.invalid/${ENV_ID}/as`, iat: 1700000000, exp: 4102444800, ...claims }), 'ZmFrZXNpZ25hdHVyZWZvcnRlc3Rz'].join('.');
 const basicOf = (id, secret) => `Basic ${Buffer.from(`${id}:${secret}`).toString('base64')}`;
 const claimsIn = (t) => { try { return JSON.parse(Buffer.from(String(t).split('.')[1], 'base64url').toString('utf8')); } catch { return null; } };
@@ -45,7 +49,9 @@ export async function startFakePingOne({ behaviour = 'ok', delayMs = 0, agentSco
     gateway: { name: 'Fake gateway resource', audience: AUDIENCE, scopes: [SCOPE], act: 'passthrough' },
   };
   // agentGrants: the scopes the agent app may ask for (the owner setup script grants both).
-  const state = { behaviour, delayMs, full: { signin: 'ok', exchange: 'ok' }, resources, agentGrants: [agentScope, SCOPE] };
+  // ciba: MA6's backchannel. start 'ok' | 'refuse' (bc-authorize 400); poll 'approve' | 'approve-2nd' (pending once, then approved) | 'deny' (access_denied) | 'pending' (never decided)
+  //   | 'no-token' (200 with no access_token). cibaSeen counts the polls.
+  const state = { behaviour, delayMs, full: { signin: 'ok', exchange: 'ok' }, resources, agentGrants: [agentScope, SCOPE], ciba: { start: 'ok', poll: 'approve' }, cibaSeen: { authorize: 0, poll: 0, hints: [], messages: [] } };
   const flows = new Map(); // flow id -> { cookie, challenge, state, nonce, done }
   const codes = new Map(); // code -> { challenge, nonce }
   // exchange1: tokens minted for the agent scope's resource. delegated: tokens for the gateway scope's resource that carry act (what the gateway and
@@ -93,6 +99,22 @@ export async function startFakePingOne({ behaviour = 'ok', delayMs = 0, agentSco
           const f = flows.get(u.searchParams.get('flowId'));
           if (!f || !f.done || !f.code || cookieOf() !== f.cookie) return send(400, { code: 'INVALID_REQUEST', message: 'fake: no completed flow' });
           return send(200, { authorizeResponse: { code: f.code, state: f.state } });
+        }
+        if (req.method === 'POST' && u.pathname === `/${ENV_ID}/as/bc-authorize`) {
+          const form = Object.fromEntries(new URLSearchParams(Buffer.concat(body).toString('utf8')));
+          if (req.headers.authorization !== basicOf(CIBA_CLIENT_ID, CIBA_CLIENT_SECRET)) return send(401, { error: 'invalid_client', error_description: 'fake: CIBA client' });
+          state.cibaSeen.authorize += 1; state.cibaSeen.hints.push(form.login_hint); state.cibaSeen.messages.push(form.binding_message);
+          if (state.ciba.start === 'refuse') return send(400, { error: 'invalid_request', error_description: 'fake: unknown user' });
+          return send(200, { auth_req_id: AUTH_REQ_ID, expires_in: 300, interval: 1 });
+        }
+        if (req.method === 'POST' && u.pathname === `/${ENV_ID}/as/token` && req.headers.authorization === basicOf(CIBA_CLIENT_ID, CIBA_CLIENT_SECRET)) {
+          const form = Object.fromEntries(new URLSearchParams(Buffer.concat(body).toString('utf8')));
+          if (form.grant_type !== 'urn:openid:params:grant-type:ciba' || form.auth_req_id !== AUTH_REQ_ID) return send(400, { error: 'invalid_grant' });
+          state.cibaSeen.poll += 1; const pl = state.ciba.poll;
+          if (pl === 'deny') return send(400, { error: 'access_denied', error_description: 'fake: the user denied' });
+          if (pl === 'pending' || (pl === 'approve-2nd' && state.cibaSeen.poll < 2)) return send(400, { error: 'authorization_pending' });
+          if (pl === 'no-token') return send(200, {});
+          return send(200, { access_token: jwt({ sub: USER_SUB, aud: 'fake-ciba', client_id: CIBA_CLIENT_ID, scope: 'openid' }), token_type: 'Bearer', expires_in: 300, id_token: jwt({ sub: USER_SUB, aud: CIBA_CLIENT_ID }) });
         }
         if (req.method === 'POST' && u.pathname === `/${ENV_ID}/as/token` && req.headers.authorization !== `Basic ${Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString('base64')}`) {
           const form = Object.fromEntries(new URLSearchParams(Buffer.concat(body).toString('utf8')));
