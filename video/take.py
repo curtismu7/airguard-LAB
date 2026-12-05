@@ -404,7 +404,8 @@ def main():
                 page.evaluate("() => { const t = document.querySelector('[data-testid=\"nav-agent\"]'); if (t) t.click(); }")
             # The count line names the run it shows ("MA3 · 9 hops · REAL"); before this scene's run lands it still shows the previous scene's (or "nothing run yet").
             # A real-mode run can take 5-10 s (MA7 once slower still), so allow up to 40 s, then a short settle: no fixed stretch of idle screen.
-            deadline = time.time() + max(wait_s, 40)
+            # A Real run that waits for a person (MA6's approval) lands only after they approve: wait as long as the lab does (claims.run_wait_s).
+            deadline = time.time() + max(wait_s, claims.run_wait_s(uc, HEADLESS_REAL and not REHEARSE))
             while time.time() < deadline:
                 if page.inner_text('[data-testid="evidence-count"]').strip().startswith(uc + " "):
                     break

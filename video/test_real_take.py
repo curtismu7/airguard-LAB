@@ -169,6 +169,13 @@ class GuardClaims(unittest.TestCase):
             self.assertFalse(claims.check("MA7", [hop(1, "sign-in")] + bad)[0], bad)
 
 class Ma6Approval(unittest.TestCase):
+    def test_a_real_approval_scene_waits_as_long_as_the_lab_does(self):
+        import re
+        src = open(os.path.join(os.path.dirname(__file__), "..", "server", "src", "real.js")).read()
+        lab_ms = int(re.search(r"approvalWaitMs = ([\d_]+)", src).group(1).replace("_", ""))
+        self.assertGreater(claims.run_wait_s("MA6", True), lab_ms / 1000)
+        self.assertEqual(claims.run_wait_s("MA6", False), 40); self.assertEqual(claims.run_wait_s("MA3", True), 40)
+        self.assertIn("claims.run_wait_s(uc,", open(os.path.join(os.path.dirname(__file__), "take.py")).read())
     def test_the_take_passes_its_ma6_variant_to_the_claim_and_picks_that_wording(self):
         src = open(os.path.join(os.path.dirname(__file__), "take.py")).read()
         self.assertIn('approval=MA6_APPROVAL', src); self.assertIn('f"ma6-{MA6_APPROVAL}"', src)
