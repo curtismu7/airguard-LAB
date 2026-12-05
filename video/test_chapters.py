@@ -31,6 +31,20 @@ class RailLabels(unittest.TestCase):
         src = open(__import__("os").path.join(__import__("os").path.dirname(__file__), "take.py")).read()
         ids = re.search(r"^CATALOG = \[(.*?)\]", src, re.M).group(1)
         for sid in re.findall(r'"(MA\d+)"', ids): self.assertIn(sid, RAIL_SHORT)
+    def test_a_real_take_names_its_scenes_from_the_approved_real_titles(self):
+        import os, re
+        from chapters import RAIL_SHORT_REAL
+        here = os.path.dirname(__file__)
+        md = open(os.path.join(here, "captions.md")).read()
+        for sid, short in RAIL_SHORT_REAL.items():
+            self.assertLessEqual(len(short), RAIL_MAX, sid)
+            title = re.search(r"^# Slide: " + sid.lower() + r"-real\n+## Title\n(.+)$", md, re.M).group(1)
+            self.assertIn(short.lower(), title.lower(), sid)   # the rail repeats approved words, it adds none
+            self.assertEqual(rail_label(sid, title, real=True), short)
+        self.assertEqual(rail_label("MA2", "x"), RAIL_SHORT["MA2"])   # Mock is unchanged
+        self.assertEqual(rail_label("MA1", "MA1 · The passenger books", real=True), RAIL_SHORT["MA1"])   # a scene with no Real name keeps its own
+        src = open(os.path.join(here, "take.py")).read()
+        self.assertRegex(src, r"chapters\.rail_label\([^\n]*real=HEADLESS_REAL")
     def test_unknown_scene_is_cut_at_the_rail_limit_not_the_chapter_limit(self):
         out = rail_label("MA99", "MA99 · A runaway batch job hits a wall — more")
         self.assertLessEqual(len(out), RAIL_MAX); self.assertTrue(out.endswith("…"))

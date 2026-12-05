@@ -14,6 +14,8 @@ from urllib.parse import quote, unquote, urlparse
 
 GATEWAY, IDP, CLIENT, RUNTIME, OTHER, EMAIL, PERSON = ("gateway.example", "pingfederate.example", "aws-agent-client", "my-agent-runtime",
                                                        "host.example", "someone@example.com", "the custodian")
+ENV_ID, ID_CLIENT, ID_OTHER = "environment-id", "client-id", "tenant-id"
+UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"   # a console environment, app or object id: a tenant id, never on a public slide
 SHARED_SUFFIXES = {"amazonaws.com", "cloudfront.net", "azurewebsites.net", "herokuapp.com", "github.io", "googleapis.com", "ngrok.io", "ngrok-free.app",
                    "vercel.app", "netlify.app", "pages.dev", "workers.dev"}
 TWO_PART_SUFFIXES = {"co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.jp", "ne.jp", "com.br", "co.nz", "com.sg", "co.in", "co.za", "com.mx"}
@@ -93,6 +95,13 @@ def mask_rules(env_file, allow_reserved=False):
         if len(client) < 4: raise MaskConfigError("AWS_AGENT_PF_CLIENT_ID is set but too short to mask safely")
         p = r"(?<![A-Za-z0-9_.-])" + re.escape(client) + r"(?![A-Za-z0-9_-])"
         pairs.append((p, CLIENT)); detect.append(p)
+    # a tenant identifier the .env holds (the PingOne environment id is in every token URL; client ids are in token claims): any value that is a UUID
+    ids = []
+    for k, v in env.items():
+        if re.fullmatch(UUID, v.strip().lower()):
+            ph = ENV_ID if k.endswith("ENVIRONMENT_ID") else ID_CLIENT if k.endswith("CLIENT_ID") else ID_OTHER
+            p = r"(?:(?<![0-9a-f-])|(?<=%2f)|(?<=%3a)|(?<=%40)|(?<=%3d))" + re.escape(v.strip()) + r"(?![0-9a-f-])"   # an encoded '/', ':', '@' or '=' may precede it
+            pairs.append((p, ph)); detect.append(p); ids.append(v.strip())
     # a masked key still shows its first characters (the app's own mask keeps the first 13 characters, so 'sk-orion-ab12…' is 4 real characters of a live key): keep the product prefix, hide the rest
     key = r"(\bsk-[a-z0-9]+-)(?!x+(?![A-Za-z0-9_-]))[A-Za-z0-9_-]+"
     pairs.append((key, r"\1xxxx")); detect.append(key)
@@ -113,7 +122,7 @@ def mask_rules(env_file, allow_reserved=False):
     pairs.append((rt, r"\1" + RUNTIME)); detect.append(lb + r"runtimes?(?:/|\\/|%2f|%252f)(?!" + RUNTIME + r")[A-Za-z0-9_.-]+")
     # the literal values, for images: OCR text can wrap a host over two lines, so public_image also looks for these with all whitespace removed
     values = sorted({*hosts_gateway, *hosts_idp, *domains, *([client] if client else []), *personal,
-                     *(set(re.findall(r"runtimes?/([A-Za-z0-9_.-]{6,})", a2a)) - {RUNTIME})})
+                     *(set(re.findall(r"runtimes?/([A-Za-z0-9_.-]{6,})", a2a)) - {RUNTIME}), *ids})
     return {"pairs": pairs, "detect": detect, "values": values}
 
 
@@ -131,8 +140,7 @@ def _ocr(p):
         return subprocess.run(["tesseract", str(big), "-"], capture_output=True, text=True, check=True).stdout
 
 
-UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"   # a console environment, app or object id: a tenant id, never on a public slide
-PLACEHOLDERS = (GATEWAY, IDP, CLIENT, RUNTIME, OTHER, EMAIL, PERSON, "example-policy")
+PLACEHOLDERS = (GATEWAY, IDP, CLIENT, RUNTIME, OTHER, EMAIL, PERSON, "example-policy", ENV_ID, ID_CLIENT, ID_OTHER)
 
 
 def image_leaks(text, rules):

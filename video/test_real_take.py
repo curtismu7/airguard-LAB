@@ -203,5 +203,15 @@ class RealRecipe(unittest.TestCase):
         self.assertTrue(ok, msg); self.assertEqual(t, 125)   # two scenes at the fastest shared speed, slides held their reading time: 125 s (the Mock short is 155 s for three scenes, predicted by a rehearsal)
         self.assertEqual(lengths.target_for("short", False), 155)
 
+class RealTakePage(unittest.TestCase):
+    def test_a_real_take_hides_the_step_details_teaching_column(self):
+        # the "RFC info" column is general teaching text ("Each verdict has a decision id ...") that the run itself does not show
+        src = open(os.path.join(os.path.dirname(__file__), "take.py")).read()
+        block = src[src.index("if HEADLESS_REAL:   # the side panel beside the run"):]
+        block = block[: block.index("ctx.add_init_script(\"window.__pillText")]
+        self.assertIn("localStorage.setItem('cal.ev.rfcInfo', '0')", block)
+        panel = open(os.path.join(os.path.dirname(__file__), "..", "web", "src", "evidence", "StepDetailPanel.jsx")).read()
+        self.assertIn('const RFC_KEY = "cal.ev.rfcInfo"', panel)   # the key the panel reads; a rename would silently show the column again
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,9 +15,12 @@ def scene_label(title, limit=28):
 RAIL_SHORT = {"MA1": "Passenger books", "MA2": "Copilot's brain", "MA3": "CFO sleeps", "MA4": "AWS partner", "MA5": "Agent badges", "MA6": "$4,000 refund",
               "MA7": "The attack", "MA8": "Gold data", "MA9": "Govern & audit", "MA10": "Key broker", "MA11": "Auditor asks"}
 RAIL_MAX = 16
+# A Real take tells a different story for these scenes (approved "-real" slide titles): the rail repeats those words, not the Mock nicknames.
+RAIL_SHORT_REAL = {"MA2": "The copilot asks", "MA3": "A runaway loop"}
 
-def rail_label(scene_id, title):
-    return RAIL_SHORT.get(str(scene_id).upper()) or scene_label(title, RAIL_MAX)
+def rail_label(scene_id, title, real=False):
+    sid = str(scene_id).upper()
+    return (real and RAIL_SHORT_REAL.get(sid)) or RAIL_SHORT.get(sid) or scene_label(title, RAIL_MAX)
 
 def clock(seconds):
     s = max(0, int(seconds))
