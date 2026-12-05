@@ -8,6 +8,10 @@ Repo: https://github.com/curtismu7/airguard-LAB
 
 Catalog: D24
 
+## Video
+
+[AirGuard Real short video (2026-12-05)](https://github.com/curtismu7/airguard-LAB/releases/tag/airguard-lab-video-2026-12-05): 2:14, recorded in Real mode. MA2 asks a model through the PingOne Privilege AI gateway; in MA3 the gateway refuses a capped key's third call with its reason.
+
 ## The scenes
 
 | Scene | Title | What it shows |
