@@ -1,6 +1,25 @@
 # Real refusals spec: make MA2, MA3, MA4, MA6 and MA7 true in Real
 
-**Status:** decisions 1-5 answered by the owner 2026-12-01; MA4 built and merged (#33), MA2, MA3, MA6 and MA7 not started; no tenant change made   **Owner:** curtismu7 (chose "build real refusals in the tenant", 2026-12-01)   **Tier:** 2 (a live tenant and the shared SE gateway are involved)
+**Status:** MA2, MA3 and MA4 built, merged and verified live; MA10 given a Real path (2026-12-05, PR open); MA6 and MA7 not started; no Authorize policy change made   **Owner:** curtismu7 (chose "build real refusals in the tenant", 2026-12-01)   **Tier:** 2 (a live tenant and the shared SE gateway are involved)
+
+## Where this stands (2026-12-05)
+
+| Scene | State | Where |
+|---|---|---|
+| MA2 | **Built, live.** A real model question through the Privilege AI gateway with `lab-meridian-llm-key` (an `llm-plan` hop), then the flight read through the Agent Gateway. Claim met live. | airguard-LAB #35, wording #36, claims #38, #39 |
+| MA3 | **Built, live.** A short loop on `lab-meridian-llm-limited-key` (2 requests a minute): two calls answered, the third refused by the gateway itself (HTTP 429, `rate_limit_exceeded`). Claim met live. | #35, #36, #38, #39 |
+| MA4 | **Built.** A real refused A2A call (401 for an invalid credential). Needs the A2A lab running; its wording still needs re-approval (see "MA4" below). | #33 |
+| MA10 | **Real path built, PR open.** One model call with the Privilege virtual key; the wording claims only that the gateway accepted the key and a model answered (not the catalog's AWS credential broker). Claim met in a live rehearsal 2026-12-05. Wording awaits the owner's approval. | PR "MA10 Real" (2026-12-05) |
+| MA6 | **Not started.** The Real leg runs CIBA only when the gateway's decision asks for it, and the decision does not. | decision 1 / 2 below |
+| MA7 | **Not started.** First, read-only: does the SE gateway route have AI Guard on at all? | decision 3 below |
+
+**Recorded and published:** the Real short cut is MA2 + MA3 (not MA1 + MA10 as this spec first assumed): GitHub release `airguard-lab-video-2026-12-05`.
+
+**Still blocking the Real medium cut** (MA1, MA2, MA3, MA6, MA7, MA10) **and full cut** (all 11): MA6 and MA7 (no Real refusal or hold yet); the MA1 slide claims a Privilege front door and a Denver booking the Real run does not show (it books UA502 through the Agent Gateway); the `compare` / `compare-real` slides point at `MA3:gateway-check`, a hop Real MA3 no longer has. The full cut also needs MA4's re-approved wording and the A2A lab running, and MA5 needs the Privilege console up.
+
+**Owed:** an AI-DEMO2 PR adding `lab-meridian-llm-key` and `lab-meridian-llm-limited-key` to `privilege/NAMING-CONVENTION.md` and its change log (criterion 5).
+
+**What was dropped:** decision 1 (a separate agent app and an Authorize clause per refusing scene) is not needed for MA2 or MA3; it applies only if MA6 or MA7 is built the Authorize way. No shared-policy edit has been made.
 
 ## Goal
 The Real medium (6 scenes) and full (11 scenes) cuts can be recorded. Today the claims gate (`video/claims.py`) refuses both, because the captions claim things the live run never shows. A Real rehearsal on 2026-12-01 showed:
@@ -58,7 +77,7 @@ Decision 1 (one agent app per refusing scene, with a clause in the shared Author
 Changing the Mock engine; recording the cuts (that follows once criterion 1 holds); the Privilege tenant's own doors and keys, unless decision 4 routes an LLM key through one; other labs.
 
 ## Protected / must not break
-The shared Authorize policy's existing clauses and its "absent actor" exemption; MA1 and MA10 staying allowed in Real; tenant MFA on; no secret, id or token printed or committed; the Mock engine and the Real short cut (MA1 + MA10, 125 s).
+The shared Authorize policy's existing clauses and its "absent actor" exemption; MA1 and MA10 staying allowed in Real; tenant MFA on; no secret, id or token printed or committed; the Mock engine and the Real short cut (MA2 + MA3, 125 s; published 2026-12-05).
 
 ## Verification plan
 1. Owner answers the five decisions above. 2. I write the exact policy clauses and the lab changes in a worktree, with failing tests first (`video/test_real_take.py`, `server/test/real.test.js`). 3. Owner applies the clauses in the console (export first), I run the rehearsal and paste the claims table. 4. Independent `/code-review` of the diff. 5. A Real medium take, then full, for the owner to watch. Nothing is merged without "merge N", and no tenant change is made without your go in the conversation.
