@@ -77,6 +77,12 @@ def ma6_variant(hops):
     if holds and any(h.get("kind") == "privilege-hitl-call" and h.get("verdict") == "ok" and h.get("approved") is True and n(h) > min(holds) for h in r): return "privilege-hitl"
     return None
 
+# How long a take waits for a scene's run to land. A Real approval scene (MA6) lands only after a person approves on their phone, and the lab waits
+# up to 180 s for that (server/src/real.js approvalWaitMs): the take waits a little longer, so a slow tap is not a failed take (2026-12-05, 40 s was too short).
+PERSON_WAIT_S = 200
+def run_wait_s(scene, real):
+    return PERSON_WAIT_S if real and CLAIMS.get(str(scene).upper()) == "approval" else 40
+
 def check(scene, hops, approval=None):
     """(met, expected, saw). A scene with no claim is always met. A scene whose caption rests on a distinctive hop (REQUIRES) is met only if the run has that hop.
     Only a Real take calls this. A use case can run Mock in Real mode (its hops all say "mock"): a run with any hop that ran but did not really run backs no claim.
