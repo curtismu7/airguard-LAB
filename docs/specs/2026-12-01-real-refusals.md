@@ -1,6 +1,6 @@
 # Real refusals spec: make MA2, MA3, MA4, MA6 and MA7 true in Real
 
-**Status:** MA2, MA3 and MA4 built, merged and verified live; MA10 given a Real path (2026-12-05, PR open); MA6 and MA7 not started; no Authorize policy change made   **Owner:** curtismu7 (chose "build real refusals in the tenant", 2026-12-01)   **Tier:** 2 (a live tenant and the shared SE gateway are involved)
+**Status:** MA2, MA3 and MA4 built, merged and verified live; MA10 given a Real path (2026-12-05, #43 open); MA6 and MA7 not started; no Authorize policy change made   **Owner:** curtismu7 (chose "build real refusals in the tenant", 2026-12-01)   **Tier:** 2 (a live tenant and the shared SE gateway are involved)
 
 ## Where this stands (2026-12-05)
 
@@ -9,7 +9,7 @@
 | MA2 | **Built, live.** A real model question through the Privilege AI gateway with `lab-meridian-llm-key` (an `llm-plan` hop), then the flight read through the Agent Gateway. Claim met live. | airguard-LAB #35, wording #36, claims #38, #39 |
 | MA3 | **Built, live.** A short loop on `lab-meridian-llm-limited-key` (2 requests a minute): two calls answered, the third refused by the gateway itself (HTTP 429, `rate_limit_exceeded`). Claim met live. | #35, #36, #38, #39 |
 | MA4 | **Built.** A real refused A2A call (401 for an invalid credential). Needs the A2A lab running; its wording still needs re-approval (see "MA4" below). | #33 |
-| MA10 | **Real path built, PR open.** One model call with the Privilege virtual key; the wording claims only that the gateway accepted the key and a model answered (not the catalog's AWS credential broker). Claim met in a live rehearsal 2026-12-05. Wording awaits the owner's approval. | PR "MA10 Real" (2026-12-05) |
+| MA10 | **Real path built, PR open.** One model call with the Privilege virtual key; the wording claims only that the gateway accepted the key and a model answered (not the catalog's AWS credential broker). Claim met in a live rehearsal 2026-12-05. Wording awaits the owner's approval. | #43 (open) |
 | MA6 | **Not started.** The Real leg runs CIBA only when the gateway's decision asks for it, and the decision does not. | decision 1 / 2 below |
 | MA7 | **Not started.** First, read-only: does the SE gateway route have AI Guard on at all? | decision 3 below |
 
