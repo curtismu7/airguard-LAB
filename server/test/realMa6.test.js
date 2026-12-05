@@ -60,6 +60,7 @@ test('MA6 lab-ciba (default): the lab asks PingOne for the approval BEFORE the r
     assert.equal(p1.state.cibaSeen.authorize, 1); assert.deepEqual(p1.state.cibaSeen.hints, [USER_SUB], 'the approver is the signed-in user');
     const ask = first(r, 'ciba-authorize');
     assert.match(ask.label, /the lab asks/i); assert.equal(ask.asked_by, 'lab');
+    assert.equal(ask.response.expires_in, 300); assert.match(ask.note, /PingOne keeps the request open for 300 s/);   // PingOne's own window, recorded (2026-12-05: a take's request expired)
     assert.doesNotMatch(JSON.stringify(r.hops.map((h) => [h.label, h.note, h.title, h.fact])), /polic(y|ies) (held|holds)|the gateway held/i, 'the lab-ciba run never says a policy held the call');
     assert.equal(r.outcome, 'REAL_PERMIT'); assert.equal(r.approval?.variant, 'lab-ciba');
     noSecrets(r);
