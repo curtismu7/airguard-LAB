@@ -21,7 +21,7 @@ const json = (status, body) => new Response(JSON.stringify(body), { status, head
 const loopbackOnly = (ciba) => async (url, init) => {
   const u = new URL(url);
   // MA6's CIBA calls go to the configured PingOne base (the loopback fake here), so they are stubbed by path and grant, before the fake sees them.
-  if (u.pathname.endsWith('/as/bc-authorize') && ciba.authorize) return ciba.authorize();
+  if (u.pathname.endsWith('/as/cibaAuthorization') && ciba.authorize) return ciba.authorize();
   if (u.pathname.endsWith('/as/token') && ciba.poll && String(init?.body ?? '').includes('grant-type%3Aciba')) return ciba.poll();
   if (['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) return fetch(url, init);
   throw new Error(`outbound refused in tests: ${u.hostname}`);
