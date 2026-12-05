@@ -95,13 +95,18 @@ def mask_rules(env_file, allow_reserved=False):
         if len(client) < 4: raise MaskConfigError("AWS_AGENT_PF_CLIENT_ID is set but too short to mask safely")
         p = r"(?<![A-Za-z0-9_.-])" + re.escape(client) + r"(?![A-Za-z0-9_-])"
         pairs.append((p, CLIENT)); detect.append(p)
-    # a tenant identifier the .env holds (the PingOne environment id is in every token URL; client ids are in token claims): any value that is a UUID
-    ids = []
+    # a tenant identifier the .env holds (the PingOne environment id is in every token URL; client ids are in token claims): every UUID in any value
+    found = {}
     for k, v in env.items():
-        if re.fullmatch(UUID, v.strip().lower()):
-            ph = ENV_ID if k.endswith("ENVIRONMENT_ID") else ID_CLIENT if k.endswith("CLIENT_ID") else ID_OTHER
-            p = r"(?:(?<![0-9a-f-])|(?<=%2f)|(?<=%3a)|(?<=%40)|(?<=%3d))" + re.escape(v.strip()) + r"(?![0-9a-f-])"   # an encoded '/', ':', '@' or '=' may precede it
-            pairs.append((p, ph)); detect.append(p); ids.append(v.strip())
+        for u in re.findall(UUID, v, re.I):
+            whole = v.strip().strip("{}").lower() == u.lower()
+            ph = ENV_ID if whole and k.endswith("ENVIRONMENT_ID") else ID_CLIENT if whole and k.endswith("CLIENT_ID") else ID_OTHER
+            if found.get(u.lower(), ID_OTHER) == ID_OTHER: found[u.lower()] = ph   # a named kind wins over the generic one
+    ids = sorted(found)
+    for u in ids:
+        # not inside a longer hex run; a URL escape ('%2F', '%3A', double-encoded '%252F' ...) or a hyphenated name may sit next to it
+        p = r"(?:(?<![0-9a-f])|(?<=%[0-9a-f]{2})|(?<=%25[0-9a-f]{2}))" + re.escape(u) + r"(?![0-9a-f])"
+        pairs.append((p, found[u])); detect.append(p)
     # a masked key still shows its first characters (the app's own mask keeps the first 13 characters, so 'sk-orion-ab12…' is 4 real characters of a live key): keep the product prefix, hide the rest
     key = r"(\bsk-[a-z0-9]+-)(?!x+(?![A-Za-z0-9_-]))[A-Za-z0-9_-]+"
     pairs.append((key, r"\1xxxx")); detect.append(key)

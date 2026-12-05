@@ -112,6 +112,13 @@ class Rules(unittest.TestCase):
         self.assertIn("run 99999999-0000-4000-8000-000000000000", out); self.assertIn("not-a-uuid", out)   # an id the .env does not hold (a run, a decision) is left as it is
         self.assertEqual(leaks(out, rules), 0); self.assertEqual(leaks(page, rules), 4)
 
+    def test_an_id_after_any_url_escape_glued_to_a_name_or_inside_a_longer_value_is_hidden(self):
+        e, u = "0a1b2c3d-1111-4222-8333-944455556666", "5e5e5e5e-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+        rules = build(f"WORKER_A2A_URL=https://gw.corp.invalid/a\nPINGONE_ENVIRONMENT_ID={e}\nMA_GATEWAY_AUDIENCE=urn:{{{u}}}/mcp\n")
+        for page in (f"x%252F{e}%252Fas", f"%7B%22env%22%3A%22{e}%22%7D", f"ids=abc%2C{e}", f"q=env%20{e}", f"a=1%26{e}", f"lab-{e}", f"{e}-key", f"aud {u}"):
+            out = apply(page, rules)
+            self.assertNotIn(e[:8], out, page); self.assertNotIn(u[:8], out, page); self.assertEqual(leaks(out, rules), 0, page); self.assertGreater(leaks(page, rules), 0, page)
+
     def test_refusals(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertRaises(FileNotFoundError, om.mask_rules, Path(d) / "missing.env")

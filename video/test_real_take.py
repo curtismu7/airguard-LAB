@@ -209,7 +209,13 @@ class RealTakePage(unittest.TestCase):
         src = open(os.path.join(os.path.dirname(__file__), "take.py")).read()
         block = src[src.index("if HEADLESS_REAL:   # the side panel beside the run"):]
         block = block[: block.index("ctx.add_init_script(\"window.__pillText")]
-        self.assertIn("localStorage.setItem('cal.ev.rfcInfo', '0')", block)
+        lines = src.splitlines()
+        at = next(i for i, l in enumerate(lines) if "localStorage.setItem('cal.ev.rfcInfo', '0')" in l)
+        head = next(i for i in range(at, -1, -1) if lines[i].lstrip().startswith("if ") or lines[i].lstrip().startswith("with "))
+        self.assertTrue(lines[head].strip().startswith("if HEADLESS_REAL:"), lines[head])   # only a Real take: Mock takes keep the column
+        indent = lambda l: len(l) - len(l.lstrip())
+        self.assertGreater(indent(lines[at]), indent(lines[head]))
+        self.assertTrue(all(indent(l) > indent(lines[head]) for l in lines[head + 1: at] if l.strip()))   # nothing between leaves the if body
         panel = open(os.path.join(os.path.dirname(__file__), "..", "web", "src", "evidence", "StepDetailPanel.jsx")).read()
         self.assertIn('const RFC_KEY = "cal.ev.rfcInfo"', panel)   # the key the panel reads; a rename would silently show the column again
 
