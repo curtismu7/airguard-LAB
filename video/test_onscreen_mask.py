@@ -99,6 +99,26 @@ class Rules(unittest.TestCase):
         out = apply("docs https://other.amazonaws.com | resource=https%3A%2F%2Fabc123.execute-api.us-east-1.amazonaws.com%2Fa", r)
         self.assertIn("https://other.amazonaws.com", out); self.assertNotIn("abc123", out); self.assertEqual(leaks(out, r), 0)
 
+    def test_a_tenant_or_client_id_from_the_env_is_hidden_wherever_it_appears(self):
+        # the PingOne environment id sits in every token URL (https://auth.pingone.com/<env>/as/token) and the client ids in token claims: tenant identifiers, never public
+        env = ("WORKER_A2A_URL=https://gw.corp.invalid/a\nPINGONE_ENVIRONMENT_ID=0a1b2c3d-1111-4222-8333-944455556666\n"
+               "MA_AGENT_CLIENT_ID=\"7e7e7e7e-aaaa-4bbb-8ccc-dddddddddddd\"\nMA_REGISTRY_TENANT=12345678-abcd-4ef0-9abc-0123456789ab\nRUN_NAME=not-a-uuid\n")
+        rules = build(env)
+        page = ("POST https://auth.pingone.com/0a1b2c3d-1111-4222-8333-944455556666/as/token | iss https%3A%2F%2Fauth.pingone.com%2F0A1B2C3D-1111-4222-8333-944455556666%2Fas "
+                "| sub 7e7e7e7e-aaaa-4bbb-8ccc-dddddddddddd | tenant 12345678-abcd-4ef0-9abc-0123456789ab | run 99999999-0000-4000-8000-000000000000 | not-a-uuid")
+        out = apply(page, rules)
+        for real in ("0a1b2c3d", "0A1B2C3D", "7e7e7e7e", "12345678-abcd"): self.assertNotIn(real, out, real)
+        self.assertIn("https://auth.pingone.com/environment-id/as/token", out); self.assertIn("sub client-id", out); self.assertIn("tenant tenant-id", out)
+        self.assertIn("run 99999999-0000-4000-8000-000000000000", out); self.assertIn("not-a-uuid", out)   # an id the .env does not hold (a run, a decision) is left as it is
+        self.assertEqual(leaks(out, rules), 0); self.assertEqual(leaks(page, rules), 4)
+
+    def test_an_id_after_any_url_escape_glued_to_a_name_or_inside_a_longer_value_is_hidden(self):
+        e, u = "0a1b2c3d-1111-4222-8333-944455556666", "5e5e5e5e-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+        rules = build(f"WORKER_A2A_URL=https://gw.corp.invalid/a\nPINGONE_ENVIRONMENT_ID={e}\nMA_GATEWAY_AUDIENCE=urn:{{{u}}}/mcp\n")
+        for page in (f"x%252F{e}%252Fas", f"%7B%22env%22%3A%22{e}%22%7D", f"ids=abc%2C{e}", f"q=env%20{e}", f"a=1%26{e}", f"lab-{e}", f"{e}-key", f"aud {u}"):
+            out = apply(page, rules)
+            self.assertNotIn(e[:8], out, page); self.assertNotIn(u[:8], out, page); self.assertEqual(leaks(out, rules), 0, page); self.assertGreater(leaks(page, rules), 0, page)
+
     def test_refusals(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertRaises(FileNotFoundError, om.mask_rules, Path(d) / "missing.env")
