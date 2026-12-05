@@ -156,12 +156,13 @@ export function scrubError(json, secrets = []) {
 const failText = (r, who = 'PingOne') => (r.unreachable ? `${who} did not answer (no connection, a timeout or an unreadable answer).` : r.redirected ? `${who} answered with a redirect; the lab never follows one.` : r.truncated ? 'The answer was larger than the lab reads, so it was cut off.' : `${who} answered HTTP ${r.status}.`);
 
 // MA6's CIBA legs. The CIBA app's secret rides here (the entry gate allows real.js): Basic auth on
-// bc-authorize and on the poll's token call. err.edge marks the known PingOne CDN false-positive
-// (its WAF parsing the Basic header as an AWS SigV4 signature).
+// the backchannel request and on the poll's token call. PingOne's backchannel endpoint is /as/cibaAuthorization (its discovery document's
+// backchannel_authentication_endpoint), NOT the spec examples' /as/bc-authorize: that path has no route, and the edge answers it with an AWS 403
+// ("Authorization header requires 'Credential' parameter"), which was misread on 2026-11-22 as a firewall false positive (found 2026-12-05).
 const cibaForm = (o) => new URLSearchParams(o).toString();
 async function cibaBcAuthorize({ base, clientId, clientSecret, loginHint, bindingMessage, scope = 'openid', fetchImpl, timeoutMs }) {
   const auth = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
-  const r = await fetchImpl(`${base}/as/bc-authorize`, {
+  const r = await fetchImpl(`${base}/as/cibaAuthorization`, {
     method: 'POST', redirect: 'error',
     headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: auth },
     body: cibaForm({ login_hint: loginHint, scope, binding_message: bindingMessage }),
@@ -169,11 +170,9 @@ async function cibaBcAuthorize({ base, clientId, clientSecret, loginHint, bindin
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
-    const err = new Error(`bc-authorize answered HTTP ${r.status}: ${j.error ?? ''} ${j.message ?? j.error_description ?? ''}`.trim());
-    err.edge = r.status === 403 && /Credential|SignedHeaders|AWS/i.test(`${j.message ?? ''}`);
-    throw err;
+    throw new Error(`the CIBA request (cibaAuthorization) answered HTTP ${r.status}: ${j.error ?? ''} ${j.message ?? j.error_description ?? ''}`.trim());
   }
-  if (typeof j.auth_req_id !== 'string' || !j.auth_req_id) throw new Error(`bc-authorize answered HTTP ${r.status} with no auth_req_id`);   // a 2xx that accepted nothing
+  if (typeof j.auth_req_id !== 'string' || !j.auth_req_id) throw new Error(`the CIBA request (cibaAuthorization) answered HTTP ${r.status} with no auth_req_id`);   // a 2xx that accepted nothing
   return { authReqId: j.auth_req_id, expiresIn: j.expires_in ?? 300, interval: j.interval ?? 5 };
 }
 async function cibaPoll({ base, clientId, clientSecret, authReqId, fetchImpl, timeoutMs }) {
@@ -232,7 +231,7 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
     try {
       const init = await cibaBcAuthorize({ base: config.base, clientId, clientSecret, loginHint: approver, bindingMessage: 'APPROVE', fetchImpl, timeoutMs });
       authReqId = init.authReqId;
-      push({ kind: 'ciba-authorize', label, asked_by: askedBy, from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(), request: { url: `${config.base}/as/bc-authorize`, login_hint: approver, binding_message: 'APPROVE' } });
+      push({ kind: 'ciba-authorize', label, asked_by: askedBy, from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(), request: { url: `${config.base}/as/cibaAuthorization`, login_hint: approver, binding_message: 'APPROVE' } });
       push({ kind: 'ciba-poll', label: `CIBA poll: waiting for the approval on the approver's authenticator (interval ${init.interval}s)`, from: 'bff', to: 'idp', verdict: 'held', traceparent: tp(),
         request: { grant_type: 'urn:openid:params:grant-type:ciba', auth_req_id: `${init.authReqId.slice(0, 8)}…` } });
       const deadline = now() + approvalWaitMs;

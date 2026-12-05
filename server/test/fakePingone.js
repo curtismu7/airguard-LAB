@@ -100,7 +100,7 @@ export async function startFakePingOne({ behaviour = 'ok', delayMs = 0, agentSco
           if (!f || !f.done || !f.code || cookieOf() !== f.cookie) return send(400, { code: 'INVALID_REQUEST', message: 'fake: no completed flow' });
           return send(200, { authorizeResponse: { code: f.code, state: f.state } });
         }
-        if (req.method === 'POST' && u.pathname === `/${ENV_ID}/as/bc-authorize`) {
+        if (req.method === 'POST' && u.pathname === `/${ENV_ID}/as/cibaAuthorization`) {
           const form = Object.fromEntries(new URLSearchParams(Buffer.concat(body).toString('utf8')));
           if (req.headers.authorization !== basicOf(CIBA_CLIENT_ID, CIBA_CLIENT_SECRET)) return send(401, { error: 'invalid_client', error_description: 'fake: CIBA client' });
           state.cibaSeen.authorize += 1; state.cibaSeen.hints.push(form.login_hint); state.cibaSeen.messages.push(form.binding_message);
