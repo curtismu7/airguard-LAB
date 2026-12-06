@@ -24,7 +24,7 @@ test('every catalog entry has a spec with refs or an explicit none', () => {
 
 test('catalog carries no real hosts: only .example/.invalid or spec sites', () => {
   const urls = JSON.stringify(catalog).match(/https?:\/\/[^\s"]+/g) ?? [];
-  const ok = /^https:\/\/(www\.rfc-editor\.org|openid\.net|modelcontextprotocol\.io|a2a-protocol\.org|docs\.oasis-open\.org)\//;
+  const ok = /^https:\/\/(www\.rfc-editor\.org|openid\.net|modelcontextprotocol\.io|a2a-protocol\.org|docs\.oasis-open\.org|personalagentprotocol\.org|datatracker\.ietf\.org)\//;
   for (const u of urls) assert.match(u, ok);
   assert.doesNotMatch(JSON.stringify(catalog), /ping-devops|localhost|127\.0\.0\.1/);
 });
