@@ -173,7 +173,7 @@ async function cibaBcAuthorize({ base, clientId, clientSecret, loginHint, bindin
     throw new Error(`the CIBA request (cibaAuthorization) answered HTTP ${r.status}: ${j.error ?? ''} ${j.message ?? j.error_description ?? ''}`.trim());
   }
   if (typeof j.auth_req_id !== 'string' || !j.auth_req_id) throw new Error(`the CIBA request (cibaAuthorization) answered HTTP ${r.status} with no auth_req_id`);   // a 2xx that accepted nothing
-  return { authReqId: j.auth_req_id, expiresIn: j.expires_in ?? 300, interval: j.interval ?? 5 };
+  return { authReqId: j.auth_req_id, expiresIn: Number.isFinite(j.expires_in) ? j.expires_in : null, interval: j.interval ?? 5 };
 }
 async function cibaPoll({ base, clientId, clientSecret, authReqId, fetchImpl, timeoutMs }) {
   const auth = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
@@ -231,7 +231,7 @@ export function createReal({ config = { problem: 'not configured' }, missing = F
     try {
       const init = await cibaBcAuthorize({ base: config.base, clientId, clientSecret, loginHint: approver, bindingMessage: 'APPROVE', fetchImpl, timeoutMs });
       authReqId = init.authReqId;
-      push({ kind: 'ciba-authorize', label, asked_by: askedBy, from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(), request: { url: `${config.base}/as/cibaAuthorization`, login_hint: approver, binding_message: 'APPROVE' } });
+      push({ kind: 'ciba-authorize', label, asked_by: askedBy, from: 'bff', to: 'idp', verdict: 'ok', traceparent: tp(), request: { url: `${config.base}/as/cibaAuthorization`, login_hint: approver, binding_message: 'APPROVE' }, response: { expires_in: init.expiresIn, interval: init.interval }, note: init.expiresIn === null ? 'PingOne did not say how long the request stays open' : `PingOne keeps the request open for ${init.expiresIn} s` });
       push({ kind: 'ciba-poll', label: `CIBA poll: waiting for the approval on the approver's authenticator (interval ${init.interval}s)`, from: 'bff', to: 'idp', verdict: 'held', traceparent: tp(),
         request: { grant_type: 'urn:openid:params:grant-type:ciba', auth_req_id: `${init.authReqId.slice(0, 8)}…` } });
       const deadline = now() + approvalWaitMs;

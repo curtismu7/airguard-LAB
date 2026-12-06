@@ -84,7 +84,7 @@ export function RunResult({ run }) {
       <p data-testid="narration">{run.narration}</p>
       {run.realGate && run.realGate.real === false && <p className="muted" data-testid="mock-in-real">Real mode, but this use case runs Mock: {run.realGate.reason}.</p>}
       {guided && <p className="muted" data-testid="guided-explain">Guided, not computed: the lab opened the page the product would open and shows the catalog's label ({run.expectedOutcome}). It did not run or verify that outcome.</p>}
-      {run.live?.status === "needs-flag" && <p className="muted" data-testid="live-note">{run.live.message}</p>}
+      {run.live?.status === "needs-flag" && !isReal && <p className="muted" data-testid="live-note">{run.live.message}</p>}
       {isLive && <NotRun notRun={run.notRun} />}
       <HopList hops={run.hops} traceparent={run.traceparent} />
       {run.gatewayTrace?.length > 0 && <GatewayTrace exchanges={run.gatewayTrace} source={isReal ? "real" : "mock"} />}
@@ -122,7 +122,8 @@ export default function RunPanel({ uc, vertical, verticals, persona, setPersona,
       </>)}
       <p className="muted" data-catalog="">Trigger in the product: <code>{triggerText(uc.trigger)}</code></p>
       <p className="muted" data-catalog="">Expected outcome (the catalog's label): <Tag state={outcomeState(uc.expectedOutcome)}>{uc.expectedOutcome}</Tag> {uc.tool && <>Tool in this vertical: <code>{uc.tool}</code></>}</p>
-      {uc.live?.status === "needs-flag" && <p className="muted" data-testid="flag-note">{uc.live.message}</p>}
+      {/* the catalog note ("It runs in mock; the live run ... does not exercise it") is false for a scene that runs Real (MA6 since 2026-12-05) */}
+      {uc.live?.status === "needs-flag" && !(mode === "live" && uc.realGate?.real) && <p className="muted" data-testid="flag-note">{uc.live.message}</p>}
       {uc.live?.status === "needs-build" && <p className="muted">{uc.live.message}</p>}
       {mode !== "live" && <Inputs uc={uc} />}
       <div className="runbar">

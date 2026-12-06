@@ -169,6 +169,9 @@ class GuardClaims(unittest.TestCase):
             self.assertFalse(claims.check("MA7", [hop(1, "sign-in")] + bad)[0], bad)
 
 class Ma6Approval(unittest.TestCase):
+    def test_a_real_approval_scene_is_never_re_run_by_the_take(self):   # each re-run would send the approver another push
+        src = open(os.path.join(os.path.dirname(__file__), "take.py")).read()
+        self.assertIn('and claims.CLAIMS.get(uc) != "approval":', src); self.assertEqual(claims.CLAIMS["MA6"], "approval")
     def test_a_real_approval_scene_waits_as_long_as_the_lab_does(self):
         import re
         src = open(os.path.join(os.path.dirname(__file__), "..", "server", "src", "real.js")).read()

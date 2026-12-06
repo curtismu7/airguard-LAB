@@ -419,7 +419,8 @@ def main():
             # the recorder's load): run the scene again, up to twice, so the take shows a complete run. Mock always lists the hops it does not run, so
             # this is Real only. Every retry is logged and counted in result.json (a take that never recovers still records its blemish there).
             tries = 0
-            while HEADLESS_REAL and " REAL" in ev and "not in this run" in ev and tries < 2:
+            # Never for an approval scene (MA6): its "not in this run" is the outcome (no approval, no refund call), and every re-run sends the person another push (2026-12-05).
+            while HEADLESS_REAL and " REAL" in ev and "not in this run" in ev and tries < 2 and claims.CLAIMS.get(uc) != "approval":
                 tries += 1
                 log(f"{uc}: incomplete Real run ({ev!r}); retry {tries}")
                 page.select_option('[data-testid="wtt-select"]', uc)
