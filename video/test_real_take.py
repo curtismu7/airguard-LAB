@@ -219,6 +219,20 @@ class Ma6Approval(unittest.TestCase):
                     [hop(1, "sign-in"), hop(2, "privilege-hitl-hold", verdict="held"), hop(3, "privilege-hitl-call")],                  # ran, but not recorded as approved
                     [hop(1, "sign-in"), hop(3, "privilege-hitl-hold", verdict="held"), hop(2, "privilege-hitl-call", approved=True)]):    # the call before the hold
             self.assertFalse(claims.check("MA6", bad, approval="privilege-hitl")[0], bad)
+    def test_the_recorders_own_projection_keeps_what_the_ma6_and_ma7_claims_read(self):
+        # 2026-12-06 take 6: an approved lab-ciba run was refused because compact_hop dropped asked_by. Hops shaped as the server sends them
+        # (asked_by, approved, category and MA7's decision_reason sit on the hop itself), through the take's own projection.
+        p = lambda hs: [proof_inputs.compact_hop(h) for h in hs]
+        lab = [dict(h, request={"url": "https://auth.example/as/cibaAuthorization"}, response={"expires_in": 120, "interval": 5}) for h in self.LAB]
+        self.assertTrue(claims.check("MA6", p(lab), approval="lab-ciba")[0], p(lab))
+        self.assertTrue(claims.check("MA6", p(self.AUTH), approval="authorize")[0])
+        self.assertTrue(claims.check("MA6", p(self.DOOR), approval="privilege-hitl")[0])
+        block = "content_blocked: request blocked by security policy: prompt_injection"
+        guard = {"n": 2, "kind": "llm-guarded-call", "verdict": "deny", "source": "real", "category": "prompt_injection", "decision_reason": block,
+                 "response": {"status": 400, "error": {"code": "content_blocked", "message": "request blocked by security policy: prompt_injection", "category": "prompt_injection"}}}
+        self.assertTrue(claims.check("MA7", p([hop(1, "sign-in"), guard, hop(3, "agent-reply")]))[0])
+        odd = proof_inputs.compact_hop({"n": 1, "kind": "x", "asked_by": {"a": 1}, "approved": "yes", "category": 7, "decision_reason": ["r"]})
+        self.assertEqual((odd["asked_by"], odd["approved"], odd["category"], odd["decision_reason"]), (None, None, None, None), "only plain values are kept")
 
 class SceneHops(unittest.TestCase):
     CHAIN = [hop(1, "sign-in"), hop(5, "gateway-check"), hop(6, "authorize-decision"), hop(7, "tool-dispatched"), hop(9, "agent-reply")]

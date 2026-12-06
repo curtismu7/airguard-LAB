@@ -26,8 +26,13 @@ def compact_hop(h):
             "tool": params.get("name") if isinstance(params.get("name"), str) else (req.get("action") if isinstance(req.get("action"), str) else None),
             "amount": args.get("amount") if isinstance(args.get("amount"), (int, float)) and not isinstance(args.get("amount"), bool) else None,
             "decision": body.get("decision") if isinstance(body.get("decision"), str) else None,
-            "decision_reason": body.get("reason") if isinstance(body.get("reason"), str) else None,
+            # the decision's reason: Authorize's body, else the hop's own (MA7's content_blocked block)
+            "decision_reason": body.get("reason") if isinstance(body.get("reason"), str) else (h.get("decision_reason") if isinstance(h.get("decision_reason"), str) else None),
             "error": body.get("error") if isinstance(body.get("error"), str) else None,
+            # what the MA6 and MA7 claims read off the hop itself (2026-12-06: without them an approved lab-ciba run was refused)
+            "asked_by": h.get("asked_by") if isinstance(h.get("asked_by"), str) else None,
+            "approved": h.get("approved") if isinstance(h.get("approved"), bool) else None,
+            "category": h.get("category") if isinstance(h.get("category"), str) else None,
             "why": failed.get("why") if isinstance(failed.get("why"), str) else None, "failed_check": failed.get("check") if isinstance(failed.get("check"), str) else None,
             "ref": next((r.get("label") for r in refs if isinstance(r, dict) and isinstance(r.get("label"), str) and VERSIONED.search(r["label"])), None) if isinstance(refs, list) else None}
 
